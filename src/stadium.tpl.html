@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#070b18">
+<title>四皇スタジアム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   四皇スタジアム：見た目の土台
+
+   ここに置くのは**どの画面でも使う部品だけ**（色・文字・枠・ボタン・札・シート・知らせ）。
+   画面ごとの見た目は、その画面のファイルが StKit.css('名前', `…`) で足す。
+
+   枠は box-shadow を上下左右に3pxずつ出して描く（角が欠けて、ドット絵の枠に見える）。
+   ============================================================ */
+:root{
+  --bg:#070b18; --bg2:#0c1430; --panel:#131c3a; --panel2:#1c284f; --line:#33457a; --line2:#5872bd;
+  --text:#eef3ff; --dim:#9dadd8; --gold:#ffc83a; --gold2:#a86a08; --hot:#ff5a4a; --cool:#4a9cff; --ok:#4fd06a;
+  --s0:#ff5a4a; --s1:#4a9cff; --s2:#4fd06a; --s3:#ffc83a;
+  --px:3px; --gap:10px;
+  --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);
+  font-family:"DotGothic16","MS Gothic","Hiragino Kaku Gothic ProN",monospace;font-size:16px;line-height:1.5;
+  -webkit-text-size-adjust:100%;touch-action:manipulation;overscroll-behavior:none;}
+body{overflow:hidden;}
+button,input,select,textarea{font:inherit;color:inherit;}
+canvas{display:block;image-rendering:pixelated;image-rendering:-moz-crisp-edges;image-rendering:crisp-edges;}
+canvas.smooth{image-rendering:auto;}
+h1,h2,h3,p{margin:0;font-weight:400;}
+[hidden]{display:none!important;}
+
+#app{position:fixed;inset:0;overflow:hidden;background:var(--bg);}
+.scr{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden;}
+.scr.scroll{overflow-y:auto;-webkit-overflow-scrolling:touch;}
+.wrap{width:100%;max-width:1040px;margin:0 auto;padding:14px 16px calc(28px + var(--safe-b));}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--gap);}
+.col{display:flex;flex-direction:column;gap:var(--gap);}
+.grow{flex:1 1 0;min-width:0;}
+.dim{color:var(--dim);}
+.gold{color:var(--gold);}
+.small{font-size:13px;line-height:1.55;}
+.big{font-size:22px;line-height:1.3;}
+.center{text-align:center;}
+.num{font-variant-numeric:tabular-nums;}
+.nowrap{white-space:nowrap;}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+
+/* --- 上の帯（メニュー系の画面） --- */
+.bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px;min-height:56px;
+  padding:calc(6px + var(--safe-t)) 10px 6px;background:linear-gradient(#101a3a,#0b1230);border-bottom:3px solid #000;
+  box-shadow:0 3px 0 rgba(255,255,255,.06) inset;}
+.bar h1{font-size:20px;letter-spacing:1px;}
+
+/* --- 枠 --- */
+.box{--b:#02040c;--f:var(--panel);background:var(--f);margin:var(--px);padding:12px 14px;
+  box-shadow:0 calc(-1*var(--px)) 0 0 var(--b),0 var(--px) 0 0 var(--b),calc(-1*var(--px)) 0 0 0 var(--b),var(--px) 0 0 0 var(--b),
+    inset 0 2px 0 0 rgba(255,255,255,.10),inset 0 -2px 0 0 rgba(0,0,0,.30);}
+.box.line{--b:var(--line);}
+.box.gold{--b:var(--gold);}
+.box.flat{padding:0;}
+.box h2,.box h3{color:var(--gold);font-size:17px;letter-spacing:1px;margin:0 0 8px;}
+/* 会話の枠（今の戦闘のメッセージ欄と同じ生成り色） */
+.paper{--b:#1b2238;--f:#f6f4e6;color:#1c2333;}
+.paper .dim{color:#6a6f82;}
+
+/* --- ボタン --- */
+.btn{--b:#02040c;--f:#2b3b74;--hi:rgba(255,255,255,.18);--lo:rgba(0,0,0,.34);
+  position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:46px;padding:7px 16px 9px;margin:var(--px);border:0;background:var(--f);color:var(--text);
+  font-size:17px;line-height:1.25;text-align:center;cursor:pointer;user-select:none;-webkit-user-select:none;text-decoration:none;
+  box-shadow:0 calc(-1*var(--px)) 0 0 var(--b),0 var(--px) 0 0 var(--b),calc(-1*var(--px)) 0 0 0 var(--b),var(--px) 0 0 0 var(--b),
+    inset 0 3px 0 0 var(--hi),inset 0 -4px 0 0 var(--lo);}
+.btn:hover{filter:brightness(1.12);}
+.btn:active,.btn.down{transform:translateY(2px);--hi:rgba(0,0,0,.20);--lo:rgba(0,0,0,.12);}
+.btn:focus-visible,.seg button:focus-visible,.tap:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:4px;}
+.btn:disabled,.btn.off{opacity:.42;filter:saturate(.4);cursor:default;transform:none;}
+.btn.main{--f:#ffc83a;--b:#4a2c02;--hi:rgba(255,255,255,.55);--lo:rgba(140,80,0,.45);color:#2c1a00;}
+.btn.hot{--f:#d8402f;--b:#3c0a06;}
+.btn.cool{--f:#2f74d0;--b:#071c3c;}
+.btn.ok{--f:#2f9a4a;--b:#062410;}
+.btn.ghost{--f:transparent;--b:var(--line);--hi:transparent;--lo:transparent;}
+.btn.on{--b:var(--gold);}
+.btn.small{min-height:38px;padding:4px 11px 6px;font-size:14px;}
+.btn.big{min-height:62px;font-size:21px;padding:10px 22px 13px;}
+.btn.wide{width:calc(100% - var(--px)*2);}
+.btn .sub{display:block;font-size:12px;opacity:.78;line-height:1.3;}
+.btn.icon{min-width:44px;padding-left:8px;padding-right:8px;}
+.btn.armed{--f:#d8402f;--b:#fff;color:#fff;animation:armed .5s steps(2) infinite;}
+@keyframes armed{50%{filter:brightness(1.3);}}
+
+/* --- 選ぶ帯・入力 --- */
+.seg{display:flex;margin:var(--px);background:#0a1024;
+  box-shadow:0 calc(-1*var(--px)) 0 0 var(--line),0 var(--px) 0 0 var(--line),calc(-1*var(--px)) 0 0 0 var(--line),var(--px) 0 0 0 var(--line);}
+.seg button{flex:1 1 0;min-width:0;min-height:42px;padding:5px 8px 7px;border:0;background:transparent;color:var(--dim);cursor:pointer;font-size:15px;line-height:1.25;}
+.seg button.on{background:var(--gold);color:#2c1a00;box-shadow:inset 0 3px 0 rgba(255,255,255,.5),inset 0 -3px 0 rgba(140,80,0,.4);}
+.seg button:disabled{opacity:.4;}
+input[type=text],textarea,select{width:100%;min-height:44px;padding:8px 12px;margin:var(--px);width:calc(100% - var(--px)*2);
+  border:0;border-radius:0;background:#0a1024;color:var(--text);font-size:16px;user-select:text;-webkit-user-select:text;
+  box-shadow:0 calc(-1*var(--px)) 0 0 var(--line),0 var(--px) 0 0 var(--line),calc(-1*var(--px)) 0 0 0 var(--line),var(--px) 0 0 0 var(--line);}
+input::placeholder,textarea::placeholder{color:#66759f;}
+input[type=range]{accent-color:var(--gold);width:100%;min-height:32px;}
+.tog{display:flex;align-items:center;gap:12px;min-height:46px;cursor:pointer;}
+.tog i{flex:none;position:relative;width:54px;height:26px;background:#0a1024;margin:var(--px);
+  box-shadow:0 calc(-1*var(--px)) 0 0 var(--line),0 var(--px) 0 0 var(--line),calc(-1*var(--px)) 0 0 0 var(--line),var(--px) 0 0 0 var(--line);}
+.tog i::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;background:#6d7ca8;}
+.tog.on i{background:#6a4a08;}
+.tog.on i::after{left:31px;background:var(--gold);box-shadow:inset 0 3px 0 rgba(255,255,255,.5);}
+
+/* --- 札（タイプ・分類・状態） --- */
+.chip{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:22px;padding:0 8px 1px;font-size:13px;line-height:1.2;
+  color:#fff;background:var(--c,#556);text-shadow:0 1px 0 rgba(0,0,0,.55);white-space:nowrap;}
+.chip.rng{width:24px;min-width:24px;height:24px;padding:0;font-size:15px;color:#0b1024;text-shadow:none;box-shadow:inset 0 2px 0 rgba(255,255,255,.4),inset 0 -2px 0 rgba(0,0,0,.25);}
+.chip.rng.off{filter:grayscale(1) brightness(.55);}
+.chip.line{background:transparent;color:var(--c,var(--dim));box-shadow:inset 0 0 0 2px var(--c,var(--line));text-shadow:none;}
+
+/* --- 棒 --- */
+.meter{position:relative;height:10px;background:#0a1024;box-shadow:0 0 0 2px #02040c;overflow:hidden;}
+.meter i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--c,var(--ok));box-shadow:inset 0 3px 0 rgba(255,255,255,.35);}
+
+/* --- 下から出るシート／中央の窓 --- */
+.veil{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-end;justify-content:center;background:rgba(2,4,12,.72);animation:veil .14s;}
+@keyframes veil{from{opacity:0;}}
+.sheet{position:relative;display:flex;flex-direction:column;width:100%;max-width:720px;max-height:92%;background:var(--panel);
+  box-shadow:0 -3px 0 0 var(--gold),0 -6px 0 0 #02040c;animation:sheet .16s cubic-bezier(.2,.9,.3,1);}
+@keyframes sheet{from{transform:translateY(40px);opacity:.4;}}
+.sheet>header{display:flex;align-items:center;gap:8px;padding:10px 12px 8px 16px;border-bottom:2px solid #02040c;}
+.sheet>header h2{flex:1;font-size:19px;color:var(--gold);letter-spacing:1px;}
+.sheet>.body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px;}
+.sheet>footer{display:flex;gap:8px;padding:8px 12px calc(10px + var(--safe-b));border-top:2px solid #02040c;background:#0e1630;}
+.sheet>footer .btn{flex:1;}
+@media (min-width:760px) and (min-height:560px){
+  .veil{align-items:center;padding:20px;}
+  .sheet{max-height:min(86%,860px);box-shadow:0 calc(-1*var(--px)) 0 0 var(--gold),0 var(--px) 0 0 var(--gold),calc(-1*var(--px)) 0 0 0 var(--gold),var(--px) 0 0 0 var(--gold),0 14px 40px rgba(0,0,0,.6);}
+}
+
+/* --- 知らせ --- */
+#toasts{position:fixed;left:0;right:0;top:calc(10px + var(--safe-t));z-index:99;display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none;padding:0 14px;}
+.toast{--b:var(--gold);max-width:560px;padding:9px 16px 10px;background:#0b1230;color:var(--text);font-size:15px;
+  box-shadow:0 calc(-1*var(--px)) 0 0 var(--b),0 var(--px) 0 0 var(--b),calc(-1*var(--px)) 0 0 0 var(--b),var(--px) 0 0 0 var(--b);animation:toast .18s;}
+.toast.bad{--b:var(--hot);}
+.toast.good{--b:var(--ok);}
+@keyframes toast{from{transform:translateY(-14px);opacity:0;}}
+
+::-webkit-scrollbar{width:10px;height:10px;}
+::-webkit-scrollbar-track{background:#0a1024;}
+::-webkit-scrollbar-thumb{background:#33457a;}
+@media (prefers-reduced-motion:reduce){ .veil,.sheet,.toast,.btn.armed{animation:none;} }
+</style>
+</head>
+<body>
+<div id="app"><p id="bootmsg" style="padding:40px 20px;text-align:center;color:#9dadd8">よみこみ中…</p></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script>
+/*__STORE__*/
+/*__FX_CORE__*/
+/*__ROSTER__*/
+/*__SFX_BANK__*/
+/*__RANGE__*/
+/*__MOVES__*/
+/*__COST__*/
+/*__ANIMS__*/
+/*__AUDIO_UI__*/
+/*__STARTER__*/
+/*__BAKED__*/
+/*__STADIUM__*/
+StApp.boot();
+</script>
+</body>
+</html>
