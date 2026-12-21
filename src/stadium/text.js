@@ -65,21 +65,23 @@ const StText = (() => {
     }
   }
 
-  /* 戦いの記録（1行）。数字も添える。相手の子は体力の実数が隠れとるけん、割合で書く（渡された時点でもう割合になっとる） */
+  /* 戦いの記録（1行）。自分の子は数で書く。相手の子の体力は**棒でしか見えん**決まりやけん、数も割合も書かず、減り方の言葉だけ。
+     （数を書いたら、棒を見て「あと1発かな」と読む所が無うなる） */
+  const DENT = [[60, 'とても大きなダメージ'], [35, '大きなダメージ'], [14, 'ダメージ'], [0, '小さなダメージ']];
   function log(e, v) {
-    const N = id => nm(v, id), dark = id => !!(v && v.mons[id] && v.mons[id].hid);
-    const hp = x => (dark(x.m) ? '（のこり約' + x.hp + '%）' : '（のこり' + x.hp + '/' + x.max + '）'), dmg = x => (dark(x.m) ? '約' + x.dmg + '%' : String(x.dmg));
+    const N = id => nm(v, id), dark = id => !!(v && v.mons[id] && v.mons[id].hid), veil = !!(v && v.mons.some(m => m.hid));
+    const hp = x => (dark(x.m) ? '' : '（のこり' + x.hp + '/' + x.max + '）'), dent = x => (dark(x.m) ? DENT.find(d => x.dmg >= d[0])[1] : x.dmg + 'ダメージ');
     const one = r => r.t === 'dodge' ? N(r.m) + 'は かわした' :
-      N(r.m) + 'に ' + dmg(r) + 'ダメージ' + hp(r) + [r.read ? '読み勝ち' : r.lost ? '読み負け' : '', r.combo ? '連携' : '', r.cover ? 'かばう' : '', r.endure ? '耐えた' : '',
+      N(r.m) + 'に ' + dent(r) + hp(r) + [r.read ? '読み勝ち' : r.lost ? '読み負け' : '', r.combo ? '連携' : '', r.cover ? 'かばう' : '', r.endure ? '耐えた' : '',
         r.hits ? r.hits.length + '連' : '', !r.hits && r.feel === 'big' ? '会心' : '', !r.hits && r.feel === 'small' ? '浅い' : ''].filter(Boolean).map(s => '〔' + s + '〕').join('');
     switch (e.t) {
       case 'turn': return '── ターン' + e.n + '（第' + e.q + 'クォーター）──';
       case 'act': return N(e.m) + 'の ' + e.name + (e.res.length ? '：' + e.res.map(one).join('、') : '');
-      case 'clash': return '相殺：' + N(e.a.m) + 'の' + e.a.name + '(' + e.a.score + ') × ' + N(e.b.m) + 'の' + e.b.name + '(' + e.b.score + ') → ' +
+      case 'clash': return '相殺：' + N(e.a.m) + 'の' + e.a.name + (veil ? '' : '(' + e.a.score + ')') + ' × ' + N(e.b.m) + 'の' + e.b.name + (veil ? '' : '(' + e.b.score + ')') + ' → ' +
         (e.out === 'cancel' ? '両方消えた' : N(e.win) + (e.out === 'prevail' ? 'の押し勝ち' : 'が貫通')) + (e.res.length ? '：' + e.res.map(one).join('、') : '');
       case 'hit': return '（予知）' + one(e);
-      case 'tick': return N(e.m) + ' ' + STATUS[e.k].jp + 'で ' + dmg(e) + hp(e);
-      case 'recoil': return N(e.m) + ' 反動で ' + dmg(e) + hp(e);
+      case 'tick': return N(e.m) + ' ' + STATUS[e.k].jp + 'で ' + dent(e) + hp(e);
+      case 'recoil': return N(e.m) + ' 反動で ' + dent(e) + hp(e);
       case 'own': return side(v, e.side) + ' 所持コスト ' + (e.d > 0 ? '+' : '') + e.d + ' → ' + e.own;
       case 'buff': return N(e.m) + ' ' + STAT_JP[e.stat] + (e.d > 0 ? '+' : '') + e.d + '（' + e.turns + 'ターン' + (e.ext ? '・延長' : '') + '）';
       case 'shout': return '号令「' + SHOUT[e.k].label + '」→ ' + N(e.m) + '（' + heed(e.pow)[0] + '）';

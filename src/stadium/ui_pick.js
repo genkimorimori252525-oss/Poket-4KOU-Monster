@@ -90,12 +90,18 @@ const StUIPick = (() => {
   const veil = d => ({ hid: true, uid: d.uid, name: d.name, types: d.types, cost: d.cost, src: d.src, look: d.look, moves: [] });
 
   /* ---------- ソロの見せ合い ----------
-     渡すもの = { title, sub, n, slots, mine, others, seed, audience, scenery, ok(order), back }。客席もここから喋りはじめる */
+     渡すもの = { title, sub, n, slots, mine, others, seed, audience, cover, ok(order), back }。客席もここから喋りはじめる。
+     cover … 1台を渡しあう時。前の人が選んだ直後やけん、次の人が受けとるまで盤を隠す */
   function pick(box, a) {
     const dcv = el('canvas.pk-dm', { 'aria-hidden': 'true' }), top = el('div.bar', null, btn('←', () => (a.back ? a.back() : StApp.back()), { cls: 'icon ghost', aria: 'もどる' }), el('h1.cut', null, a.title || '見せ合い'), el('span.grow'), el('span.small.dim.cut', null, a.sub || ''));
     const B = board({ ...a, ok: order => { if (au) crowd(au.lineup('go', { foes: names, mine: own })); wait = au ? 0.5 : 0; go = () => a.ok(order); return true; } });
     B.el.firstChild.append(dcv);                         // ボタンの上には流さん
     put(box, top, B.el);
+    if (a.cover) {
+      const hide = el('div.pk-cover', { style: { '--s': sideCol(a.mine.side) } }, el('div.big', null, a.mine.name + ' の番'), el('p.small.dim', null, '端末を渡してください。だれを出すかは、相手に見せないように選びましょう'),
+        btn('受けとった！', () => { hide.remove(); B.el.inert = false; }, { cls: 'main big', snd: 'ui_order' }));
+      B.el.inert = true; box.append(hide);
+    }
     const O = StSave.d.opt, dm = O.dm ? new StDanmaku(dcv) : null, au = dm && O.npc && a.audience !== false ? new StAudience((a.seed || 1) ^ 0x5a17) : null;
     let wait = 0, go = null;
     const names = [].concat(...a.others.map(g => g.mons.map(d => d.name))), own = a.mine ? a.mine.mons.map(d => d.name) : [];
@@ -111,7 +117,7 @@ const StUIPick = (() => {
         if (au && !go) crowd(au.lineup('think', { foes: names, mine: own }, dt));
         dm.update(dt); dm.draw();
       },
-      onResize: fit, onKey: e => B.key(e), onBack() { if (a.back) { a.back(); return true; } return false; }
+      onResize: fit, onKey(e) { if (!B.el.inert) B.key(e); }, onBack() { if (a.back) { a.back(); return true; } return false; }
     };
   }
 
@@ -143,6 +149,11 @@ const StUIPick = (() => {
     @media (max-width:430px){.pk-types{gap:2px;} .pk-types .chip{padding:0 3px 1px;font-size:10px;} }
     @media (max-width:350px){.pk-foot .btn{padding-left:10px;padding-right:10px;white-space:nowrap;} .pk-types .chip{padding:0 2px 1px;font-size:9px;letter-spacing:-.4px;} .pk-name{font-size:13px;} }
     .pk-kinds .chip.rng{width:20px;min-width:20px;height:19px;font-size:12px;}
+    /* 低い画面で相手が2組・3組おる時は、札を横に寝かせる。縦のままやと、自分の札が下に隠れて「どこで選ぶん？」になる */
+    @media (max-height:700px) and (max-width:759px){.pk.g2 .pk-foes .pk-card,.pk.g3 .pk-foes .pk-card{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:2px;align-items:center;padding:1px 1px 3px 1px;text-align:left;}
+      .pk.g2 .pk-foes .mon,.pk.g3 .pk-foes .mon{grid-row:1/3;width:30px!important;height:30px!important;} .pk.g2 .pk-foes .pk-name,.pk.g3 .pk-foes .pk-name{font-size:11px;letter-spacing:-.4px;padding-top:10px;text-overflow:clip;} .pk.g2 .pk-foes .pk-types,.pk.g3 .pk-foes .pk-types{justify-content:flex-start;gap:1px;min-height:14px;}
+      .pk.g2 .pk-foes .pk-types .chip,.pk.g3 .pk-foes .pk-types .chip{min-height:14px;padding:0 1px;font-size:9px;letter-spacing:-.8px;} .pk.g2 .pk-foes .pk-tag,.pk.g3 .pk-foes .pk-tag{font-size:10px;line-height:13px;padding:0 3px;} }
+    @media (max-width:350px){.pk-kinds{gap:2px;} .pk-kinds .chip.rng{width:18px;min-width:18px;}}
     .pk-tag{position:absolute;right:0;top:0;padding:0 5px;background:rgba(2,4,12,.62);font-size:12px;line-height:18px;color:var(--gold);z-index:1;}
     .pk-cost{color:var(--gold);}
     .pk-tag.style{background:#a9500f;color:#fff;}
@@ -159,6 +170,8 @@ const StUIPick = (() => {
     .pk-clock i{display:block;height:100%;width:100%;background:var(--ok);transition:width .25s linear;}
     .pk-clock.hurry i{background:var(--hot);}
     .pk-wait{color:var(--gold);}
+    .pk-cover{position:absolute;inset:52px 0 0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center;background:linear-gradient(color-mix(in srgb,var(--s) 30%,#070b18),#070b18);}
+    .pk-cover div.big{color:color-mix(in srgb,var(--s) 60%,#fff);}
     .pk-dm{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
     .pk.g2 .pk-foes{--ic:clamp(40px,6.2vh,76px);} .pk.g3 .pk-foes{--ic:clamp(36px,4.8vh,72px);}
     .pk.g3 .pk-foes .pk-side,.pk.g2 .pk-foes .pk-side{padding-top:3px;padding-bottom:5px;}
