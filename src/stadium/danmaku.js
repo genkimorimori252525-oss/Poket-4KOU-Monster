@@ -16,6 +16,7 @@ const StDanmaku = (() => {
   const NPC_CAP = 24;                        // そのうち、にぎやかしの席（出番待ちも数える）
   const CHARS = 75, ROWS = 3, NAME_CHARS = 12;
   const NPC_SIZE = 0.86, NPC_ALPHA = 0.75;   // にぎやかしは一歩さがる（主役は本物の人の声）
+  const SOFT = 0.78;                         // 体力の枠（soft）の上で、どれだけ薄くするか
 
   /* ここから下は「文字の大きさ＝1」とした寸法 */
   const LINE = 1.25;                         // 行の高さ。画面の高さ÷9 が、ちょうど「ふつう」の1段になる
@@ -174,6 +175,8 @@ const StDanmaku = (() => {
       this.enabled = true; this.opacity = 1; this.showName = false; this.npcMax = NPC_CAP;
       /* 流したくない帯（高さに対する割合）。メッセージ欄まで覆う置き方をした時に使う */
       this.inset = { top: 0, bottom: 0 };
+      /* ここへかかった分だけ薄くする所 [{x,y,w,h}]（幅と高さに対する割合）。体力の枠は読み合いの材料やけん、声で埋まったら勝負にならん */
+      this.soft = [];
       this.resize();
     }
 
@@ -296,6 +299,11 @@ const StDanmaku = (() => {
         if (snap) x = Math.round(x);
         const y = Math.round((c.y - c.oy) * d);
         if (b.res === d && !c.stale) g.drawImage(b.cv, x, y); else g.drawImage(b.cv, x, y, c.bw * d, c.bh * d);
+      }
+      if (this.soft.length) {
+        g.globalCompositeOperation = 'destination-out'; g.globalAlpha = SOFT;
+        for (const r of this.soft) g.fillRect(Math.round(r.x * W), Math.round(r.y * cv.height), Math.round(r.w * W), Math.round(r.h * cv.height));
+        g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
       }
     }
 

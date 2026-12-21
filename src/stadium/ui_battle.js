@@ -267,6 +267,8 @@ const StUIBattle = (() => {
       if (hot) handed = -1;
       if (!playing) openBoard();
     }
+    /* 舞台の「情報の枠」がいまある所。弾幕はその上だけ薄くなる */
+    const frames = () => (stage ? stage.actors.filter(a => a.card && a.card.u > 0.01 && a.L) : []).map(a => { const [x, y, w, h] = a.L.box; return { x: x / 384, y: y / 216, w: w / 384, h: h / 216 }; });
     function auto(seat) {
       const v = eye(seat).view, ms = P.seats[seat].mons.map(i => v.mons[i]).filter(m => m.slot >= 0), iq = ms.length ? ms.reduce((x, m) => x + m.stats.int, 0) / ms.length : 50;
       const o = { level: iq >= 75 ? 2 : iq >= 35 ? 1 : 0, rng: new RNG((shownN * 7919 + seat * 131 + 5) >>> 0) };
@@ -341,7 +343,7 @@ const StUIBattle = (() => {
         sub('間をとる', '守って休む', () => pick({ a: 'hold' }), { key: '5' }),
         sub('交代', s.trapped ? 'とらわれている' : s.switches.length ? '控え' + s.switches.filter(x => !taken().includes(x)).length + '体' : '控えなし', () => { cmd.page = 'switch'; paint(); }, { off: s.trapped || !s.switches.some(x => !taken().includes(x)), key: '6' }),
         sub(sh ? '「' + SH[sh.k].label + '」' : '号令', sh ? cmd.v.mons[sh.m].name + 'へ' : canShout ? 'まだ使える' : '次のQで', () => { cmd.page = 'shout'; paint(); }, { off: !canShout, cls: sh ? 'on' : canShout ? 'glow' : '', key: '7' }),
-        sub('おまかせ', '考えて動く', () => auto(cmd.seat), { key: '8' }));
+        sub('おまかせ', '考えて動く', () => { if (cmd) auto(cmd.seat); }, { key: '8' }));      // 同じ瞬間に2回押されると、2回目にはもう命令が終わっとる
       fill(cmdBox, head([many ? [el('span.chip', { style: { '--c': StKit.sideCol(m.side) } }, (cmd.k + 1) + '/' + cmd.L.slots.length), ' '] : null, m.name]), grid, low);
     }
     const sub = (label, note, fn, o) => el('button.btn.small.bt-sub', { type: 'button', cls: (o.cls || ''), disabled: !!o.off, on: { click: () => { ui('ui_tab'); fn(); } } }, el('span', null, label, el('span.sub', null, note)));
@@ -581,7 +583,7 @@ const StUIBattle = (() => {
       get stage() { return stage; }, get dm() { return dm; }, get state() { return { playing, cmd, over, shownN, view, queue: queue.length, tab, ready }; }, session: S,
       tick(dt) {
         if (stage) { stage.update(dt); stage.draw(); }
-        if (dm) { if (au && ready) npc(au.tick(dt, playing ? null : view)); dm.update(dt); dm.draw(); }
+        if (dm) { if (au && ready) npc(au.tick(dt, playing ? null : view)); dm.soft = frames(); dm.update(dt); dm.draw(); }
         if (talkT > 0 && (talkT -= dt) <= 0) bubble.hidden = true;
         tickClock(dt);
         /* 万が一、舞台が終わりを返さんかったら、絵を飛ばしてでも試合を進める */
