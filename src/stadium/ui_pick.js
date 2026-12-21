@@ -16,7 +16,7 @@ const StUIPick = (() => {
   function card(def, o) {
     const kinds = def.hid ? null : ['melee', 'remote', 'ranged', 'support'].filter(r => def.moves.some(m => catOf(m) === r));
     const b = el(o.tap ? 'button.pk-card.tap' : 'div.pk-card', { type: o.tap ? 'button' : null, cls: o.tap ? 'mine' : '' },
-      el('i.pk-no'), kinds ? (def.style ? el('span.pk-tag.style', null, StParty.styleOf(def.style).label) : null) : el('span.pk-tag', { title: 'コスト', 'aria-label': 'コスト' + def.cost }, '◆' + def.cost),
+      el('i.pk-no'), kinds ? (def.style ? el('span.pk-tag.style', null, StParty.styleOf(def.style).label) : null) : el('span.pk-tag', { title: 'コスト', 'aria-label': 'コスト' + def.cost }, el('i', null, '◆'), String(def.cost)),
       icon(def, 128), el('span.pk-name.cut', null, def.name), el('span.pk-types', null, typeChips(def.types)), kinds ? el('span.pk-kinds', null, kinds.map(r => rangeChip(r))) : null);
     if (o.tap) b.addEventListener('click', () => o.tap(b));
     return b;
@@ -150,11 +150,22 @@ const StUIPick = (() => {
     @media (max-width:350px){.pk-foot .btn{padding-left:10px;padding-right:10px;white-space:nowrap;} .pk-types .chip{padding:0 2px 1px;font-size:9px;letter-spacing:-.4px;} .pk-name{font-size:13px;} }
     .pk-kinds .chip.rng{width:20px;min-width:20px;height:19px;font-size:12px;}
     /* 低い画面で相手が2組・3組おる時は、札を横に寝かせる。縦のままやと、自分の札が下に隠れて「どこで選ぶん？」になる */
-    @media (max-height:700px) and (max-width:759px){.pk.g2 .pk-foes .pk-card,.pk.g3 .pk-foes .pk-card{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:2px;align-items:center;padding:1px 1px 3px 1px;text-align:left;}
-      .pk.g2 .pk-foes .mon,.pk.g3 .pk-foes .mon{grid-row:1/3;width:30px!important;height:30px!important;} .pk.g2 .pk-foes .pk-name,.pk.g3 .pk-foes .pk-name{font-size:11px;letter-spacing:-.4px;padding-top:10px;text-overflow:clip;} .pk.g2 .pk-foes .pk-types,.pk.g3 .pk-foes .pk-types{justify-content:flex-start;gap:1px;min-height:14px;}
-      .pk.g2 .pk-foes .pk-types .chip,.pk.g3 .pk-foes .pk-types .chip{min-height:14px;padding:0 1px;font-size:9px;letter-spacing:-.8px;} .pk.g2 .pk-foes .pk-tag,.pk.g3 .pk-foes .pk-tag{font-size:10px;line-height:13px;padding:0 3px;} }
+    @media (max-height:700px) and (max-width:759px){
+      .pk.g2 .pk-foes .pk-card,.pk.g3 .pk-foes .pk-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 3px;align-items:center;padding:1px 2px 2px;}
+      .pk.g2 .pk-foes .mon,.pk.g3 .pk-foes .mon{grid-area:1/1;width:30px!important;height:30px!important;}
+      .pk.g2 .pk-foes .pk-types,.pk.g3 .pk-foes .pk-types{grid-area:1/2;flex-direction:column;align-items:flex-start;gap:1px;min-height:0;}
+      .pk.g2 .pk-foes .pk-types .chip,.pk.g3 .pk-foes .pk-types .chip{min-height:14px;padding:0 3px;font-size:10px;letter-spacing:0;}
+      .pk.g2 .pk-foes .pk-name,.pk.g3 .pk-foes .pk-name{grid-area:2/1/auto/span 2;justify-self:start;padding-left:2px;font-size:12px;line-height:15px;letter-spacing:-.3px;}
+      .pk.g2 .pk-foes .pk-tag,.pk.g3 .pk-foes .pk-tag{top:auto;bottom:2px;right:1px;background:none;font-size:10px;line-height:15px;padding:0;} .pk.g2 .pk-foes .pk-tag i,.pk.g3 .pk-foes .pk-tag i{display:none;}
+    }
+    @media (max-height:600px) and (max-width:759px){
+      .pk.g3 .bar{min-height:48px;} .pk.g3 .pk-foes .pk-side,.pk.g2 .pk-foes .pk-side{padding-top:1px;padding-bottom:3px;} .pk.g2 .pk-head,.pk.g3 .pk-head{min-height:22px;padding-bottom:1px;} .pk.g2 .pk-head b,.pk.g3 .pk-head b{font-size:15px;}
+      .pk.g2 .pk-vs,.pk.g3 .pk-vs{height:14px;} .pk.g2 .pk-vs::before,.pk.g3 .pk-vs::before{top:6px;} .pk.g2 .pk-vs span,.pk.g3 .pk-vs span{font-size:13px;line-height:14px;}
+      .pk.g2 .pk-side.own,.pk.g3 .pk-side.own{padding-top:0;--ic:40px;} .pk.g2 .pk-hint,.pk.g3 .pk-hint{margin-bottom:0;} .pk.g2 .pk-foot,.pk.g3 .pk-foot{min-height:56px;} .pk.g2 .pk-foot .btn.big,.pk.g3 .pk-foot .btn.big{min-height:50px;font-size:18px;padding:4px 14px 7px;}
+    }
     @media (max-width:350px){.pk-kinds{gap:2px;} .pk-kinds .chip.rng{width:18px;min-width:18px;}}
     .pk-tag{position:absolute;right:0;top:0;padding:0 5px;background:rgba(2,4,12,.62);font-size:12px;line-height:18px;color:var(--gold);z-index:1;}
+    .pk-tag i{font-style:normal;}
     .pk-cost{color:var(--gold);}
     .pk-tag.style{background:#a9500f;color:#fff;}
     .pk-no{position:absolute;left:0;top:0;min-width:26px;height:26px;display:none;align-items:center;justify-content:center;background:var(--gold);color:#2c1a00;font-style:normal;font-size:18px;line-height:1;z-index:1;}

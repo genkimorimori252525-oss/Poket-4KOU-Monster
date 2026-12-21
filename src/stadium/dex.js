@@ -46,7 +46,16 @@ const StDex = (() => {
     for (const m of StSave.d.imports) add('import', nameOf(m), m);
     for (const r of (typeof StRental !== 'undefined' ? StRental.LIST : [])) add('rental', r.id, r, r.name);
     list = out; byKey = new Map(out.map(x => [x.key, x]));
-    cache.clear();
+    cache.clear(); follow();
+  }
+  /* 制作ツールで保存し直すと、同じ子の指し先が baked:○○ から saved:○○ に替わる（消したら逆へ戻る）。
+     そのままやと編成で「見つかりません」になって、試合から黙って抜ける。同じ名前の子が居るなら、そっちを指し直す */
+  function follow() {
+    for (const t of StSave.d.teams) for (const m of t.mons) {
+      if (byKey.has(m.key)) continue;
+      const n = String(m.key).replace(/^[a-z]+:/, '').replace(/#\d+$/, ''), e = list.find(x => x.src !== 'rental' && x.name === n);
+      if (e && !t.mons.some(o => o.key === e.key)) m.key = e.key;
+    }
   }
 
   async function load() {
@@ -66,7 +75,10 @@ const StDex = (() => {
     const refs = slot.moves && slot.moves.length ? slot.moves : null, id = e.key + '|' + (slot.style || '') + '|' + (refs || []).join('|');
     if (!cache.has(id)) {
       const o = { uid: e.key, refs, src: e.src, style: slot.style };
-      cache.set(id, e.src === 'rental' ? StParty.fromRental(e.raw, o) : StParty.fromMaker(e.raw, o));
+      let d = null;
+      try { d = e.src === 'rental' ? StParty.fromRental(e.raw, o) : StParty.fromMaker(e.raw, o); }
+      catch (x) { console.warn('[図鑑] 読めん個体', e.key, x); }                    // 1体こわれとるだけで、全員が出られんくなったら困る
+      cache.set(id, d);
     }
     return cache.get(id);
   }
@@ -174,16 +186,17 @@ const StDex = (() => {
   /* 編成 → 先頭から n 体の試合用データ。消えた子は飛ばして、足りん分はレンタルで埋める */
   function teamDefs(team, n) {
     const out = (team ? team.mons : []).map(build).filter(Boolean).slice(0, n);
-    for (const x of list) { if (out.length >= n) break; if (!out.some(d => d.uid === x.key)) out.push(build({ key: x.key, moves: [] })); }
+    for (const x of list) { if (out.length >= n) break; if (!out.some(d => d.uid === x.key)) take(out, x.key); }
     return out;
   }
 
+  const take = (out, key) => { const d = build({ key, moves: [] }); if (d) out.push(d); };
   /* CPU の手持ち。種から決めるけん、同じ種なら同じ顔ぶれ */
   function random(n, seed, o) {
     o = o || {};
     const rng = new RNG(seed >>> 0 || 1), bag = list.filter(x => (o.src ? o.src.includes(x.src) : true) && !(o.avoid || []).includes(x.key)), out = [];
-    while (bag.length && out.length < n) out.push(build({ key: bag.splice(rng.int(0, bag.length - 1), 1)[0].key, moves: [] }));
-    for (let i = 0; out.length < n && list.length; i++) out.push(build({ key: list[(rng.int(0, 999) + i) % list.length].key, moves: [] }));
+    while (bag.length && out.length < n) take(out, bag.splice(rng.int(0, bag.length - 1), 1)[0].key);
+    for (let i = 0; out.length < n && list.length && i < 999; i++) take(out, list[(rng.int(0, 999) + i) % list.length].key);
     return out;
   }
 

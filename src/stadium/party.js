@@ -58,6 +58,7 @@ const StParty = (() => {
   }
 
   const library = () => (typeof STARTER_MOVES !== 'undefined' ? STARTER_MOVES : []);
+  const arr = v => (Array.isArray(v) ? v : []);          // 手で直した JSON は、並びのはずの所に別の物が入っとることがある
   /* 名前で技棚を引く。同じ名前が2つあったら先に書いてあるほう */
   function byName(name) {
     const r = library().find(x => x.name === name);
@@ -68,7 +69,7 @@ const StParty = (() => {
     const k = String(ref).slice(0, 2), v = String(ref).slice(2);
     if (k === 'l:') return byName(v);
     if (k === 'b:') { const m = MOVES[v]; return m && !/^st:/.test(v) ? move({ ...m, audio: null }, 'b:' + v) : null; }
-    if (k === 'c:') { const c = ((raw && raw.customMoves) || []).find(x => x && x.id === v); return c ? move(c, 'c:' + v) : null; }
+    if (k === 'c:') { const c = arr(raw && raw.customMoves).find(x => x && x.id === v); return c ? move(c, 'c:' + v) : null; }
     return null;
   }
 
@@ -80,9 +81,9 @@ const StParty = (() => {
       if (!m || seen[m.name]) return;
       seen[m.name] = 1; out.push({ ref, from, move: m });
     };
-    const ex = (raw && raw.excludeBuiltin) || [];
-    for (const c of (raw && raw.customMoves) || []) if (c && c.id) add('c:' + c.id, 'own');
-    for (const id of (raw && raw.moves) || []) if (MOVES[id]) add('b:' + id, 'own');
+    const ex = arr(raw && raw.excludeBuiltin);
+    for (const c of arr(raw && raw.customMoves)) if (c && c.id) add('c:' + c.id, 'own');
+    for (const id of arr(raw && raw.moves)) if (MOVES[id]) add('b:' + id, 'own');
     for (const id of ['shakunetsu', 'suidan', 'beam', 'slash', 'bolt', 'akuu'])
       if (MOVES[id] && !ex.includes(id)) add('b:' + id, 'builtin');
     for (const r of library()) add('l:' + r.name, 'library');
@@ -92,10 +93,10 @@ const StParty = (() => {
   /* 制作ツールで選んどる「覚える技」。無い技は飛ばす */
   function ownRefs(raw) {
     const out = [];
-    for (const id of (raw && raw.moves) || []) {
+    for (const id of arr(raw && raw.moves)) {
       const key = typeof id === 'string' ? id : (id && id.id);
       if (!key) continue;
-      if (((raw && raw.customMoves) || []).some(c => c && c.id === key)) out.push('c:' + key);
+      if (arr(raw && raw.customMoves).some(c => c && c.id === key)) out.push('c:' + key);
       else if (MOVES[key]) out.push('b:' + key);
     }
     return out.slice(0, MOVES_MAX);

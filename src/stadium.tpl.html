@@ -134,6 +134,8 @@ input[type=range]{accent-color:var(--gold);width:100%;min-height:32px;}
 .sheet>.body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px;}
 .sheet>footer{display:flex;gap:8px;padding:8px 12px calc(10px + var(--safe-b));border-top:2px solid #02040c;background:#0e1630;}
 .sheet>footer .btn{flex:1;}
+/* 開発シェルから開いた時の「← シェル」（src/store_bridge.js が右上へ貼る）。試合の速さボタンに重なるけん、題名の画面だけに出す */
+#app:not(:has([data-screen=title]))~#__shellBack{display:none!important;}
 @media (min-width:760px) and (min-height:560px){
   .veil{align-items:center;padding:20px;}
   .sheet{max-height:min(86%,860px);box-shadow:0 calc(-1*var(--px)) 0 0 var(--gold),0 var(--px) 0 0 var(--gold),calc(-1*var(--px)) 0 0 0 var(--gold),var(--px) 0 0 0 var(--gold),0 14px 40px rgba(0,0,0,.6);}

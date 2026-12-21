@@ -6,7 +6,7 @@
    画面を分けて行き来させると「何番目に入れとったか」を見失うけん、
    並びの見える舞台は、一覧をどれだけ下っても上に残しとく。
 
-   編成に持つのは「だれ（key）」と「技の指定」だけ。能力も絵も毎回 StDex から引く。
+   編成に持つのは「だれ（key）」と「育て方」と「技の指定」だけ。能力も絵も毎回 StDex から引く。
    直したらその場で保存する。保存ボタンは無い（押し忘れて消えるのが一番つらい）。
 
    並びは  1 小物 / 2 出し入れ / 3 診断 / 4 見た目の部品 / 5 舞台の絵 /
@@ -14,7 +14,7 @@
    ============================================================ */
 const StUITeam = (() => {
   const { el, put, fill, btn, arm, seg, sheet, toast, ui, icon, waitOf, catOf, priOf } = StKit;
-  const { STAT, STAT_JP, RANGE_JP, BEATS, FORMATS, RULE, clamp } = StCfg;
+  const { STAT, STAT_JP, RANGE_JP, BEATS, FORMATS, RULE, STYLES, clamp } = StCfg;
   const SIZE = 6, NAME_MAX = 12;
   const TRIO = ['melee', 'remote', 'ranged'];               // 三すくみの並び（左が右に勝つ。端はつながっとる）
 
@@ -31,7 +31,17 @@ const StUITeam = (() => {
 
   /* 壊れた個体が1体混ざっただけで一覧ごと出んくなるのは困る。読めん子は「居らん子」と同じ扱いにする */
   function defOf(slot) {
-    try { return StDex.build(slot); } catch (e) { console.warn('[編成] 読めない個体', slot && slot.key, e); return null; }
+    try { return grown(StDex.build(slot)); } catch (e) { console.warn('[編成] 読めない個体', slot && slot.key, e); return null; }
+  }
+  /* def.stats は育てる前のまま（コストを数える元やけん）。そのまま見せると「速攻にしたのに素早さが変わらん」になる。
+     この画面で見せる・比べる数字は、ぜんぶ試合に出る時の値にそろえる。もう乗せた印に style は空にして、
+     何を乗せたかは grew に持つ（style を残すと、StKit がもう1回乗せて倍になる）。この写しはファイルの外へ出さん。
+     絵は育てる前の子の物を使い回す（押すたびに写真を読み直して、ちらつかんように） */
+  const raisedDefs = new WeakMap();
+  function grown(d) {
+    if (!d || !d.style) return d;
+    if (!raisedDefs.has(d)) raisedDefs.set(d, { ...d, stats: StParty.raised(d.stats, d.style), style: '', grew: d.style, look: (StDex.build({ key: d.uid, moves: [] }) || d).look });
+    return raisedDefs.get(d);
   }
   const plain = key => defOf({ key, moves: [] });
   const lostName = key => (/^rental:/.test(key) ? 'レンタルの子' : String(key).replace(/^[a-z]+:/, '').replace(/#\d+$/, '') || 'ななし');
@@ -45,9 +55,9 @@ const StUITeam = (() => {
      2. 出し入れ
      ============================================================ */
   const cur = () => StDex.ensureTeam();
-  const memo = new Map();                                   // 外した子の枠。入れ直した時に、選んだ技がもどる
+  const memo = new Map();                                   // 外した子の枠。入れ直した時に、育て方と技がもどる
   /* 枠はまるごと写す。技のほかに何か増えても、複製や入れかえで落とさんように */
-  const copyOf = m => ({ ...m, moves: m.moves.slice() }), slotFor = key => (memo.has(key) ? copyOf(memo.get(key)) : { key, moves: [] });
+  const copyOf = m => ({ ...m, moves: m.moves.slice() }), slotFor = key => (memo.has(key) ? copyOf(memo.get(key)) : { key, style: '', moves: [] });
   const lots = new Map();                                   // おまかせを何回押したか（key → 回）
 
   /* 同じ名前では上書きせん。数字で終わる名前に続けて数字を付けると「チーム12」に見えるけん、間に線を入れる */
@@ -105,10 +115,10 @@ const StUITeam = (() => {
      ============================================================ */
   const attacks = d => d.moves.filter(m => catOf(m) !== 'support');
   const can = (d, r) => attacks(d).some(m => m.range === r);
-  const avgSpd = defs => (defs.length ? Math.round(sum(defs, d => d.stats.spd) / defs.length) : 0);
   const names = (ds, n) => ds.slice(0, n || 2).map(d => d.name).join('・') + (ds.length > (n || 2) ? ' ほか' + (ds.length - (n || 2)) + '体' : '');
 
-  function advice(defs) {
+  /* fight＝1回の対戦に出す数（決まっとらん時は、いちばん基本のシングルで考える） */
+  function advice(defs, fight) {
     const out = [], say = (ok, text) => out.push({ ok, text }), N = defs.length;
     if (!N) return out;
     const noHit = defs.filter(d => !attacks(d).length);
@@ -124,14 +134,15 @@ const StUITeam = (() => {
     if (heavy.length) say(false, names(heavy) + 'は、重い技が多めです。休みは控えにいる間も進むので、交代でつなぐか、軽い技を足すと手が止まりません');
 
     const top = defs.slice().sort((a, b) => b.stats.spd - a.stats.spd)[0], fast = defs.filter(d => d.moves.some(m => priOf(m) > 0));
-    if (top.stats.spd < 60) say(!!fast.length, fast.length ? '足は遅めですが、' + names(fast) + 'に先制の技があります' : '足の速い子がいません。先制の技が1つあると、先に動けます');
+    const quick = STYLES.find(x => x.d.spd > 0 && !defs.some(d => d.grew === x.k));
+    if (top.stats.spd < 60) say(!!fast.length, fast.length ? '足は遅めですが、' + names(fast) + 'に先制の技があります' : '足の速い子がいません。先制の技' + (quick ? 'か、育て方の「' + quick.label + '」があると' : 'が1つあると') + '、先に動けます');
     else if (fast.length) say(true, names(fast) + 'は先制の技を持っています。遅い子でも先に動けます');
 
     /* 所持コストは「手持ち1体につき50」。強い子ばかり並べると、全員が倒れる前にチームの体力が先に尽きる
-       （相手を倒せば少し戻るけん、必ず負けるとは言わん） */
-    const own = RULE.ownPerMon * N, cost = defs.map(d => d.cost).sort((a, b) => b - a);
-    let left = own, k = 0; while (k < N && left > 0) left -= cost[k++];
-    if (N > 1 && k < N) say(false, 'コストの高い子から倒されると、' + k + '体目で負けることもあります（コストの合計' + sum(cost, x => x) + '／所持コスト' + own + '）');
+       （相手を倒せば少し戻るけん、必ず負けるとは言わん）。数えるのは、試合に出した子のぶんだけ */
+    const go = Math.min(N, fight || FORMATS.single.mons), own = RULE.ownPerMon * go, cost = defs.map(d => d.cost).sort((a, b) => b - a).slice(0, go);
+    let left = own, k = 0; while (k < go && left > 0) left -= cost[k++];
+    if (go > 1 && k < go) say(false, (fight ? '' : 'シングルで') + 'コストの高い' + go + '体を出すと、' + k + '体目で負けることもあります（コストの合計' + sum(cost, x => x) + '／所持コスト' + own + '）');
 
     const wide = new Set(); for (const d of defs) for (const m of d.moves) { const e = StExtra.of(m.name); if (e && e.spread === 'all') wide.add(m.name); }
     if (wide.size) say(false, '「' + [...wide].join('」「') + '」は、ダブルとタッグでは味方にも当たります');
@@ -155,6 +166,11 @@ const StUITeam = (() => {
     if (!sharp) { c = mkCv(Math.round(want), Math.round(want)); const h = c.getContext('2d'); h.imageSmoothingQuality = 'high'; h.drawImage(big, 0, 0, c.width, c.height); }
     c.className = 'mon smooth'; c.style.width = c.style.height = size + 'px'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', def.name);
     return c;
+  }
+  /* 舞台の名札は2行まで。入らん名前は、うしろを残してまん中を縮める（かぶった時の番号は、うしろに付くけん） */
+  function nameTag(e, name) {
+    const a = Array.from(name); e.textContent = name;
+    if (a.length > 7) for (let k = a.length - 4; k > 1 && e.scrollHeight > e.clientHeight + 3; k--) e.textContent = a.slice(0, k).join('') + '…' + a.slice(-3).join('');
   }
   const cell = (def, size, cls) => el('span.tm-face', { cls: cls || '', style: { width: size + 'px', height: size + 'px', background: def ? tint(def.types[0], 0.26) : '' } }, def ? face(def, size) : el('b', null, '？'));
 
@@ -222,8 +238,8 @@ const StUITeam = (() => {
     const g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
     if (o.night.cv) g.drawImage(o.night.cv, Math.round((400 - W) / 2), (k > 1 ? 118 : 134) - foot, W, H, 0, 0, W, H);
     else { g.fillStyle = '#0c1532'; g.fillRect(0, 0, W, H); g.fillStyle = '#17483c'; g.fillRect(0, foot - Math.round(30 / k), W, H); }
-    /* 今回使わん席は暗く落とす。何体目までが出るのかを、数えんでも分かるようにする */
-    if (o.n) { g.fillStyle = 'rgba(4,7,22,.62)'; g.fillRect(at(o.n), 0, W, H); }
+    /* いつもの順で出る n 体をいちばん明るく、選べば出せる子はうっすら暗く、この対戦には連れていけん子は暗く */
+    if (o.n) { g.fillStyle = 'rgba(4,7,22,.32)'; g.fillRect(at(o.n), 0, W, H); if (o.far < SIZE) { g.fillStyle = 'rgba(4,7,22,.5)'; g.fillRect(at(o.far), 0, W, H); } }
     for (let i = 0; i < SIZE; i++) {
       const x = at(i + 0.5), lit = i < o.count && (!o.n || i < o.n), rx = Math.min(26, Math.floor(cw / 2) - 3), ry = Math.max(4, Math.round(rx * 0.26));
       if (lit) for (const [r, a] of [[1, 0.10], [0.62, 0.10]]) fillPolyPx(g, [[x - 3, 0], [x + 3, 0], [x + rx * r, foot], [x - rx * r, foot]], 'rgba(255,238,180,' + a + ')');
@@ -240,9 +256,15 @@ const StUITeam = (() => {
     const by = {}; for (const f of Object.values(FORMATS)) (by[f.mons] = by[f.mons] || []).push(f.label);
     return Object.keys(by).map(Number).sort((a, b) => a - b).map((n, i) => ({ n, text: by[n].join('・'), col: ['#6fb2ff', '#ff9a5a', '#7fe08f', '#d9a0ff'][i % 4] }));
   })();
+  /* 試合の前の見せ合い（docs §2.16）では、先頭から bring 体を見せて、その中から n 体を選んで出す。
+     並びが決めるのは「いつもの順」やけん、枠の説明でも「必ず出る」とは言い切らん */
+  function bring(n) {
+    const f = Object.values(FORMATS).filter(x => x.mons === n);
+    return f.length ? clamp(Math.max(...f.map(x => x.maxMons || 0)), n, SIZE) : SIZE;      // 部屋で決めた半端な数の時は、暗くせん（選べる子を「出られん」と見せるほうが悪い）
+  }
   function role(i) {
-    const f = Object.values(FORMATS), on = f.filter(x => x.mons > i);
-    return on.length === f.length ? 'どの形式でも出ます' : on.length ? on.map(x => x.label).join('・') + 'で出ます' : '手持ちを増やした対戦で出ます';
+    const f = Object.values(FORMATS), by = k => f.filter(x => x[k] > i), say = L => L.map(x => x.label).join('・'), on = by('mons'), may = by('maxMons');
+    return on.length === f.length ? 'この順なら、どの形式でも出ます' : on.length ? 'この順なら、' + say(on) + 'で出ます' : may.length ? say(may) + 'の見せ合いで選べます' : 'いまの形式では出番がありません';
   }
   function ruler(n) {
     const L = LINES.map(x => ({ ...x, now: x.n === n }));
@@ -270,10 +292,13 @@ const StUITeam = (() => {
     toast(k ? 'おまかせで4つ選びました。もう一度押すと、別の組み合わせになります' : 'この子のいつもの4つにしました。もう一度押すと、別の組み合わせになります', 'good');
   }
 
+  /* 形のこわれた保存でも、はじめからある技と技棚の技は選べるようにする（だまって窓が開かん、が一番困る） */
+  function poolOf(key) { try { return StDex.pool(key); } catch (e) { console.warn('[編成] 技の一覧', key, e); return StParty.pool(null); } }
+
   function pickMove(key, at) {
     const slot = () => cur().mons[placeOf(key)], def = () => defOf(slot());
     if (!slot() || !def()) return;
-    const me = def(), pool = StDex.pool(key), f = { cat: 'all', type: null, wait: null, pri: null, text: '' };
+    const me = def(), pool = poolOf(key), f = { cat: 'all', type: null, wait: null, pri: null, text: '' };
     /* 押すたびに替わる物（今の4つ・分類）だけ上に貼りつける。ほかのしぼりこみは一覧といっしょに流す
        （全部貼りつけると、小さいスマホで技が2本しか見えん）。技棚は60本ある。タイプが合う技（威力が1.25倍）を先に出しておけば、たいてい上の方で決まる */
     const rank = x => (x.from === 'library' && !me.types.includes(x.move.type) ? 1 : 0);
@@ -321,7 +346,7 @@ const StUITeam = (() => {
       const d = def();
       if (!d) { h.close(); return; }
       fill(four, d.moves.map((m, i) => el('button.tm-now', { type: 'button', cls: i === at ? 'on' : '', 'aria-pressed': String(i === at), 'aria-label': (i + 1) + 'つ目 ' + m.name + (i === at ? '（入れかえる技）' : ''),
-        on: { click: () => { at = i; ui('ui_tab'); note.classList.remove('on'); note.textContent = tip(); paint(); } } }, StKit.rangeChip(catOf(m)), el('span.tm-nw', null, el('span.cut', null, m.name), el('span.cut.small.dim', null, brief(m))))));
+        on: { click: () => { at = i; ui('ui_tab'); note.classList.remove('on'); note.textContent = tip(); paint(); } } }, StKit.rangeChip(catOf(m)), el('span.tm-nw', null, el('span', null, m.name), el('span.small.dim', null, brief(m))))));
       for (const r of made) { const k = d.moves.findIndex(m => m.name === r.x.move.name); r.e.classList.toggle('has', k >= 0); r.tag.textContent = k >= 0 ? (k + 1) + 'つ目に入っています' : ''; }
     }
     const tip = () => '光っている技が、えらんだ技と入れかわります';
@@ -341,10 +366,23 @@ const StUITeam = (() => {
     catch (e) { console.warn('[編成] 鳴き声', e); toast('鳴き声を鳴らせませんでした', 'bad'); }
   }
 
+  /* 育て方。レベル上げやのうて、いつでもただで選び直せる1回押し。7つの効き目を先に全部見せとく
+     （1つずつ押して確かめさせると、くらべるだけで手間になる）。押したら、すぐ上の棒が動く */
+  const ONE = { atk: '攻', def: '防', hp: '体', spd: '速', eva: '避', int: '賢' };
+  function growBox(slot, pick) {
+    const now = StParty.styleOf(slot.style);
+    return el('div.tm-grow', null,
+      el('div.tm-gh', null, el('h3', null, '育て方'), el('span.small.dim', null, '相手には見えません。いつでも変えられます')),
+      el('div.tm-gs', { role: 'radiogroup', 'aria-label': '育て方' }, STYLES.map(x => el('button.tm-g', { type: 'button', role: 'radio', cls: x === now ? 'on' : '', 'aria-checked': String(x === now), 'aria-label': x.label + '。' + x.note, on: { click: () => { if (x !== now) pick(x.k); } } },
+        el('span', null, x.label), el('span.tm-gd', null, Object.keys(x.d).map(k => el('i', { cls: x.d[k] > 0 ? 'up' : 'dn' }, ONE[k] + (x.d[k] > 0 ? '+' : '') + x.d[k])))))),
+      el('p.small', { role: 'status' }, now.note));
+  }
   function openMon(key) {
     if (!StDex.get(key) || !plain(key)) return null;
+    let from = null;                                         // 育て方を押す前の棒の長さ。押した時だけ、そこから動かして見せる
     const nav = el('div.tm-nav'), main = el('div'), foot = el('div');
     const h = sheet({ title: 'くわしく', cls: 'tm-s tm-monsheet', body: [nav, main], footer: [foot], onClose: () => views.delete(paint) });
+    const sticks = () => [...main.querySelectorAll('.stbar .meter i')];
     function paint() {
       const x = StDex.get(key), t = cur(), at = placeOf(key), d = x && defOf(at >= 0 ? t.mons[at] : { key, moves: [] });
       if (!d) { h.close(); return; }
@@ -353,15 +391,24 @@ const StUITeam = (() => {
       nav.hidden = at < 0 || t.mons.length < 2;
       fill(nav, t.mons.map((m, i) => { const o = defOf(m); return o ? el('button.tm-n', { type: 'button', cls: i === at ? 'on' : '', 'aria-label': (i + 1) + '番目 ' + o.name, 'aria-pressed': String(i === at), on: { click: () => { if (key === m.key) return; key = m.key; ui('ui_tab'); h.body.scrollTop = 0; paint(); } } }, cell(o, 44)) : null; }));
       fill(main, StKit.monInfo(d, {
-        extra: el('div.row', { style: { gap: '6px 10px' } }, el('span.small.dim', null, src), d.look.cry ? btn('鳴き声', () => cry(d), { cls: 'small ghost' }) : null),
+        extra: d.look.cry ? btn('鳴き声', () => cry(d), { cls: 'small ghost tm-cry' + (d.say ? '' : ' fly') }) : null,
         move: (m, i) => (at >= 0 ? el('button.tm-mv.edit', { type: 'button', 'aria-label': (i + 1) + 'つ目の技 ' + m.name + 'を変える', on: { click: () => { ui('ui_drawer'); pickMove(key, i); } } }, StKit.moveInfo(m), late(m), el('span.tm-go', null, '変える'))
           : el('div.tm-mv.flat', null, StKit.moveInfo(m), late(m)))
       }));
       const miss = TRIO.filter(r => !can(d, r));
-      const info = main.firstChild, moves = info.lastChild;
+      const info = main.firstChild, moves = info.lastChild, st = info.querySelector('.stbars'), price = info.querySelector('.gold.num');
+      if (price) put(price.parentNode, el('span.dim', null, '　' + src));      // 1行に1つずつ並べると、背の低いスマホで技が画面の下へ隠れる
+      if (d.grew && st) st.replaceWith(StKit.statBars(plain(key).stats, { style: d.grew }));      // ▲▼ は対戦中の窓と同じ印
+      if (from) sticks().forEach((e, i) => { if (e.animate && from[i] !== e.style.width) e.animate([{ width: from[i], filter: 'brightness(1.6)' }, { width: e.style.width, filter: 'none' }], { duration: 260, easing: 'ease-out' }); });
+      from = null;
+      if (at >= 0) info.insertBefore(growBox(t.mons[at], k => {
+        from = calm() ? null : sticks().map(e => e.style.width); cur().mons[placeOf(key)].style = k; ui('ui_pick'); changed();
+        const b = main.querySelector('.tm-g.on'); if (b) b.focus({ preventScroll: true });      // 描き直しで消えたボタンの代わりに、今の札へ（キーボードの人が迷子にならんように）
+      }), moves);
       info.insertBefore(el('div.tm-mh', null, el('h3', null, '技'), trio([d], { cls: 'mini' }), el('span.small.dim.grow', null, miss.length ? miss.map(r => RANGE_JP[r]).join('・') + 'なし' : ''),
         at >= 0 ? btn('おまかせ', () => lot(key), { cls: 'small' }) : null), moves);
-      if (at < 0) put(main, el('p.small.dim', { style: { marginTop: '10px' } }, '技は、チームに入れてから変えられます'));
+      if (at < 0) put(main, el('p.small.dim', { style: { marginTop: '10px' } }, '育て方と技は、チームに入れてから変えられます'));
+      else put(main, el('p.small.dim', { style: { marginTop: '10px' } }, '能力と、まだ使っていない技も、相手には見えません'));
       if (x.src === 'import') put(main, el('div.row', { style: { marginTop: '12px' } }, el('span.small.dim.grow', null, 'この画面に読み込んだ子です'), dropBtn(key, () => h.close())));
       fill(foot, at >= 0 ? [btn('チームから外す', () => { h.close(); leave(placeOf(key)); }), btn('できた', () => h.close(), { cls: 'main' })]
         : [btn(t.mons.length < SIZE ? 'チームに入れる' : 'だれかと入れかえる', () => { h.close(); join(key); }, { cls: 'main', snd: 'ui_tab' })]);
@@ -382,7 +429,7 @@ const StUITeam = (() => {
     const x = StDex.get(key), t = cur(); if (!x) return;
     const h = sheet({ title: 'だれと入れかえますか？', cls: 'tm-s tm-one', body: [
       el('div.row', { style: { flexWrap: 'nowrap', marginBottom: '12px' } }, cell(plain(key), 56), el('p.grow', null, '「' + x.name + '」を入れます。チームは6体までなので、交代する子をえらんでください')),
-      el('div.tm-grid', { style: { '--n': 3 } }, t.mons.map((m, i) => { const d = defOf(m); return el('button.tm-opt', { type: 'button', on: { click: () => { h.close(); swapIn(i, key); toast('「' + (d ? d.name : lostName(m.key)) + '」と入れかえました', 'good'); } } }, cell(d, 56), el('span.small.cut', { style: { maxWidth: '100%' } }, (i + 1) + ' ' + (d ? d.name : lostName(m.key)))); }))] });
+      el('div.tm-grid', { style: { '--n': 3 } }, t.mons.map((m, i) => { const d = defOf(m); return el('button.tm-opt', { type: 'button', on: { click: () => { h.close(); swapIn(i, key); toast('「' + (d ? d.name : lostName(m.key)) + '」と入れかえました', 'good'); } } }, cell(d, 56), el('span.small', { style: { overflowWrap: 'anywhere' } }, (i + 1) + ' ' + (d ? d.name : lostName(m.key)))); }))] });
   }
 
   /* ============================================================
@@ -467,7 +514,7 @@ const StUITeam = (() => {
     }
     function paint() {
       const L = StDex.list.filter(x => x.src === 'import');
-      fill(mine, L.length ? [el('h3.tm-h', null, '読み込んだ子（' + L.length + '／' + StSave.IMPORTS_MAX + '）'), L.map(x => el('div.tm-re', null, cell(plain(x.key), 44), el('span.grow.cut', null, x.name), dropBtn(x.key)))] : null);
+      fill(mine, L.length ? [el('h3.tm-h', null, '読み込んだ子（' + L.length + '／' + StSave.IMPORTS_MAX + '）'), L.map(x => el('div.tm-re', null, cell(plain(x.key), 44), el('span.grow', null, x.name), dropBtn(x.key)))] : null);
     }
     const h = sheet({ title: '四皇モンを読み込む', cls: 'tm-s tm-imp', onClose: () => { views.delete(paint); importer = null; }, body: [
       inp, btn('ファイルをえらぶ', () => inp.click(), { cls: 'main big wide' }),
@@ -490,7 +537,7 @@ const StUITeam = (() => {
 
   function teams(box, args) {
     /* 0. 状態 */
-    const n = clamp(Math.round(+args.n || 0), 0, SIZE), q = { text: '', type: null, src: null, sort: 'dex' };
+    const n = clamp(Math.round(+args.n || 0), 0, SIZE), far = bring(n), q = { text: '', type: null, src: null, sort: 'dex' };
     let hinted = false, sel = -1, drag = null, keys = [], shown = null, dead = false, seed = (Date.now() >>> 0) || 1, offs = [], mark = '', pour = 0;
     let open = box.clientWidth >= 760 && box.clientHeight >= 600;   // 場所がある画面では、診断ははじめから開いとく
     const rows = new Map();                                  // 一覧の1行（key → {x, d, e, …}）。作った行は使い回す。毎回作り直すと顔がちらつく
@@ -570,19 +617,21 @@ const StUITeam = (() => {
       W = w; H = h; if (p !== pic) { pic = p; slots.forEach(b => { b._sig = null; }); }
       stage.style.height = h + 'px'; stage.style.setProperty('--nf', w < 400 ? '11px' : w < 480 ? '12px' : '13px'); paintSlots();
     }
-    const scene = () => { if (W) drawStage(cv, W, H, { night: night || { cv: null, sc: null }, n, count: cur().mons.length, sel }); };
+    const scene = () => { if (W) drawStage(cv, W, H, { night: night || { cv: null, sc: null }, n, far, count: cur().mons.length, sel }); };
     function paintSlots() {
       const t = cur(), same = shown === t, before = keys;
       keys = t.mons.map(m => m.key);
       slots.forEach((b, i) => {
         const m = t.mons[i], d = m && defOf(m), sig = m ? m.key + (d ? '' : '?') : '-', nm = m ? (d ? d.name : lostName(m.key)) : '';
         if (b._sig !== sig) {
-          b._sig = sig;
-          fill(b, el('span.pic', { style: { width: pic + 'px', height: pic + 'px' } }, m ? (d ? icon(d, pic) : el('b.lost', null, '？')) : el('b.plus', null, '＋')), el('span.nm', null, el('span', null, nm)));
+          b._sig = sig; b._nm = null;
+          fill(b, el('span.pic', { style: { width: pic + 'px', height: pic + 'px' } }, m ? (d ? icon(d, pic) : el('b.lost', null, '？')) : el('b.plus', null, '＋')), el('span.nm', null, el('span')), el('span.tm-sb', { hidden: true }));
           if (m && same && !before.includes(m.key)) b.classList.add('in'); else b.classList.remove('in');
         }
-        b.classList.toggle('sel', i === sel); b.classList.toggle('out', !!n && i >= n); b.classList.toggle('empty', !m); b.classList.toggle('gone', !!m && !d);
-        b.setAttribute('aria-label', (i + 1) + '番目 ' + (m ? nm + (d ? '' : '（見つかりません）') : 'あき')); b.setAttribute('aria-pressed', String(i === sel));
+        if (b._nm !== nm + W) { b._nm = nm + W; nameTag(b.querySelector('.nm>span'), nm); }
+        const sty = d ? StParty.styleOf(m.style) : null, tag = b.lastChild; tag.hidden = !(sty && sty.k); tag.textContent = sty && sty.k ? sty.label : '';
+        b.classList.toggle('sel', i === sel); b.classList.toggle('rest', !!n && i >= n && i < far); b.classList.toggle('out', i >= far); b.classList.toggle('empty', !m); b.classList.toggle('gone', !!m && !d);
+        b.setAttribute('aria-label', (i + 1) + '番目 ' + (m ? nm + (d ? (sty.k ? '、育て方は' + sty.label : '') : '（見つかりません）') : 'あき')); b.setAttribute('aria-pressed', String(i === sel));
         /* 並びが変わった時は、元の場所からすべらせる。どの子がどこへ行ったかを目で追えるように */
         const from = m ? before.indexOf(m.key) : -1;
         if (same && from >= 0 && from !== i && b.animate && !calm()) b.animate([{ transform: 'translateX(' + (from - i) * 100 + '%)' }, { transform: 'none' }], { duration: 170, easing: 'cubic-bezier(.2,.9,.3,1)' });
@@ -599,7 +648,7 @@ const StUITeam = (() => {
     function toList() {
       ui('ui_tab');
       /* 一覧の頭を、貼りついとる舞台のすぐ下へ。となりに並んどる時（PC）は動かさんでも見えとる */
-      if (!B.clientHeight) body.scrollBy({ top: listHead.getBoundingClientRect().top - dock.getBoundingClientRect().bottom - 4, behavior: calm() ? 'auto' : 'smooth' });
+      if (!B.clientHeight) body.scrollBy({ top: listHead.getBoundingClientRect().top - (getComputedStyle(dock).position === 'sticky' ? dock : bar).getBoundingClientRect().bottom - 4, behavior: calm() ? 'auto' : 'smooth' });
       if (list.animate && !calm()) list.animate([{ filter: 'brightness(1.5)' }, { filter: 'none' }], { duration: 420 });
       toast('一覧から、入れたい子の「入れる」を押してください');
     }
@@ -609,13 +658,13 @@ const StUITeam = (() => {
     function paintPop() {
       const t = cur(), m = t.mons[sel], was = pop.hidden;
       pop.hidden = !m; if (!m) return;
-      hinted = true;
+      if (!hinted) { hinted = true; paintMore(); }
       const d = defOf(m), i = sel, last = t.mons.length - 1, go = j => { sel = shift(sel, j); paintSlots(); paintPop(); };
       pop.style.setProperty('--x', (i + 0.5) / SIZE * 100 + '%'); pop.setAttribute('aria-label', d ? d.name : lostName(m.key));
       const move = el('div.tm-tools', null, btn('← 左へ', () => go(sel - 1), { cls: 'small', disabled: i <= 0 }), btn('右へ →', () => go(sel + 1), { cls: 'small', disabled: i >= last }), btn('先頭へ', () => go(0), { cls: 'small', disabled: i <= 0 }));
       const out = btn('外す', () => { const k = sel; sel = -1; leave(k); }, { cls: 'small' }), where = el('p.small.dim', null, el('b.gold', null, (i + 1) + '番目'), '　' + role(i));
-      if (d) fill(pop, el('div.tm-ph', null, el('span.cut.tm-pn', null, d.name), StKit.typeChips(d.types), el('span.small.dim.nowrap', null, '素早さ ', el('b.num', null, String(d.stats.spd)))), where, move,
-        el('div.tm-tools', null, btn('くわしく・技をかえる', () => { sel = -1; paintSlots(); paintPop(); openMon(m.key); }, { cls: 'small main', snd: 'ui_drawer' }), out));
+      if (d) fill(pop, el('div.tm-ph', null, el('span.tm-pn', null, d.name), el('span.tm-two', null, StKit.typeChips(d.types)), el('span.small.dim.nowrap', null, '育て方 ', el('b', null, StParty.styleOf(m.style).label))), where, move,
+        el('div.tm-tools', null, btn('育て方・技をかえる', () => { sel = -1; paintSlots(); paintPop(); openMon(m.key); }, { cls: 'small main', snd: 'ui_drawer' }), out));
       else {
         const tw = twinOf(m);
         fill(pop, el('p.small', null, '「' + lostName(m.key) + '」が見つかりません。制作ツールで消したか、別の開き方で保存した子のようです。対戦では、ほかの子が代わりに出ます'), move,
@@ -667,19 +716,20 @@ const StUITeam = (() => {
           twins.length ? btn('同じ名前の子に入れかえる', () => { for (const m of twins) { const w = twinOf(m), i = cur().mons.indexOf(m); if (w && i >= 0) cur().mons[i] = { ...copyOf(m), key: w.key }; } ui('ui_order'); changed(); toast('同じ名前の子に入れかえました', 'good'); }, { cls: 'small' }) : null) : null,
         left ? el('div.tm-note', null, el('span.grow', null, !t.mons.length ? 'まだだれもいません。一覧の「入れる」で、先頭から順に入ります' : n > ok ? 'この対戦は' + n + '体で戦います。このままだと、助っ人が' + (n - ok) + '体入ります' : 'あと' + left + '体入ります'),
           btn('おまかせで埋める', () => { const got = luckyPick(left, seed++); for (const k of got) t.mons.push(slotFor(k)); changed(); if (!got.length) toast('入れられる子がもういません', 'bad'); }, { cls: 'small', snd: 'ui_order' })) : null);
-      if (!hinted && t.mons.length) put(more, el('p.tm-tip.small.dim', null, '舞台の子を押すと、並べ替えと技えらびができます'));
+      /* 押せることが伝わったら、同じ場所で次のことを言う。6体そろえる意味が分からんと、4番目からが空いたままになる */
+      const tip = !t.mons.length ? '' : !hinted || n >= far ? '舞台の子を押すと、順番・育て方・技を変えられます' : '試合の前の見せ合いで、' + (far < SIZE ? '先頭' + far + '体から' : '') + '出す子を選べます';
+      if (tip) put(more, el('p.tm-tip.small.dim', null, tip));
       more.hidden = !more.firstChild;
     }
     function paintDiag() {
-      const t = cur(), defs = t.mons.map(defOf).filter(Boolean).slice(0, n || SIZE), tips = advice(defs), bad = tips.filter(x => !x.ok).length;
+      const t = cur(), defs = t.mons.map(defOf).filter(Boolean).slice(0, far), tips = advice(defs, n), bad = tips.filter(x => !x.ok).length;
       diag.hidden = !defs.length; if (!defs.length) return;
       const wide = el('div.tm-tips', null,
-        el('div.tm-run', null, el('span.small.dim', null, '動く順（素早さ）'), el('div', null, defs.slice().sort((a, b) => b.stats.spd - a.stats.spd).map((d, i) => [i ? el('i.tm-tri') : null, el('span', { title: d.name }, cell(d, 34), el('b.num', null, String(d.stats.spd)))]))),
         tips.map(x => el('p.small', { cls: x.ok ? 'ok' : 'ng' }, el('b', null, x.ok ? '○' : '！'), el('span', null, x.text))),
         el('div.tm-ring.small.dim', null, TRIO.concat('melee').map((r, i) => [i ? el('i.tm-tri') : null, StKit.rangeChip(r)]), el('span', null, 'の順に強い三すくみです')),
         el('p.small.dim.plain', null, '数字は、その技を持つ子の数です。気づきを出しているだけなので、このまま戦ってもかまいません'));
       fill(diag, el('button.tm-dh', { type: 'button', 'aria-expanded': String(open), on: { click: () => { open = !open; ui('ui_tab'); diag.classList.toggle('open', open); diag.firstChild.setAttribute('aria-expanded', String(open)); } } },
-        el('span.tm-dt', null, n ? '先頭' + defs.length + '体の診断' : 'チームの診断'), trio(defs), el('span.small.dim.nowrap', null, '平均の速さ ', el('b.num', null, String(avgSpd(defs)))), el('span.tm-more-b', null, bad ? '気づき' + bad : 'くわしく', el('i', null, '▼'))), wide);
+        el('span.tm-dt', null, far < SIZE ? '先頭' + defs.length + '体の診断' : 'チームの診断'), trio(defs), el('span.tm-more-b', null, bad ? '気づき' + bad : 'くわしく', el('i', null, '▼'))), wide);
       diag.classList.toggle('open', open);
     }
 
@@ -697,7 +747,7 @@ const StUITeam = (() => {
         r.add = el('button.btn.small.tm-add', { type: 'button', on: { click: () => { if (placeOf(x.key) >= 0) ui('ui_tab'); join(x.key); } } });
         r.e = el('div.tm-row', { style: { '--t': tint(d.types[0], 0.30), '--c': TYPES[d.types[0]] } },
           el('button.tm-main', { type: 'button', 'aria-label': d.name + 'をくわしく見る', on: { click: () => { ui('ui_drawer'); openMon(x.key); } } },
-            cell(d, wide ? 80 : 66), el('span.tm-txt', null, el('span.cut.tm-nm', null, d.name), el('span.tm-ty', null, StKit.typeChips(d.types)), el('span.tm-st', null, r.stat, el('span.small.dim.nowrap', null, 'コスト ', el('b.num', null, String(d.cost))))), bars(d)), r.add);
+            cell(d, wide ? 80 : 66), el('span.tm-txt', null, el('span.tm-nm', null, d.name), el('span.tm-ty', null, StKit.typeChips(d.types)), el('span.tm-st', null, r.stat, el('span.small.dim.nowrap', null, 'コスト ', el('b.num', null, String(d.cost))))), bars(d)), r.add);
       }
       const sorted = STAT.includes(q.sort), k = sorted ? q.sort : 'spd';
       fill(r.stat, STAT_JP[k] + ' ', el('b.num', { cls: sorted ? 'gold' : '' }, String(r.d.stats[k]))); stateOf(r);
@@ -784,12 +834,13 @@ const StUITeam = (() => {
     const n = clamp(Math.round(+o.n || 3), 1, SIZE); cur();
     let at = clamp(StSave.d.use, 0, StSave.d.teams.length - 1), h = null;
     const cards = StSave.d.teams.map((t, i) => {
-      const mine = t.mons.map(defOf).filter(Boolean).slice(0, n), lack = n - mine.length, defs = StDex.teamDefs(t, n);
+      const all = t.mons.map(defOf).filter(Boolean), mine = all.slice(0, n), rest = all.slice(n), lack = n - mine.length, defs = StDex.teamDefs(t, n).map(grown);
       return el('button.tm-card', { type: 'button', role: 'radio', on: { click: () => { at = i; ui('ui_tab'); paint(); } } },
-        el('span.tm-ch', null, el('i.tm-radio'), el('span.tm-cn', null, t.name), lack > 0 ? el('span.small.tm-lack', null, '助っ人' + lack + '体') : null), strip(t, n, { size: n > 4 ? 44 : 54 }),
-        el('span.tm-cf', null, trio(defs), el('span.small.dim.nowrap', null, '平均の速さ ', el('b.num', null, String(avgSpd(defs))))));
+        el('span.tm-ch', null, el('i.tm-radio'), el('span.tm-cn', null, t.name), lack > 0 ? el('span.small.tm-lack', null, '助っ人' + lack + '体') : null),
+        el('span.tm-cs', null, strip(t, n, { size: n > 4 ? 44 : 54 }), rest.length ? el('span.tm-rest', null, el('span.small.dim', null, 'ほか' + rest.length + '体'), el('span', null, rest.map(d => cell(d, 26)))) : null),
+        el('span.tm-cf', null, trio(defs)));
     });
-    const lead = el('p.small.dim', null, '先頭の' + n + '体で戦います。足りない分は、助っ人が入ります');
+    const lead = el('p.tm-tip.small.dim', null, n < SIZE ? 'この中から' + n + '体をえらんで戦います。足りない分は、助っ人が入ります' : n + '体で戦います。足りない分は、助っ人が入ります');
     function paint() { cards.forEach((c, i) => { c.classList.toggle('on', i === at); c.setAttribute('aria-checked', String(i === at)); }); }
     h = sheet({ title: o.title || '使うチームをえらぶ', cls: 'tm-s tm-choose', body: [lead, el('div.tm-cards', { role: 'radiogroup' }, cards)], footer: [
       btn('編成をなおす', () => { StSave.d.use = at; StSave.save(); h.close(); StApp.go('teams', { n }); }),
@@ -809,12 +860,15 @@ const StUITeam = (() => {
     .tm .bar .tm-back{min-width:46px;font-size:19px;}
     .tm-body{flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(24px + var(--safe-b));}
     .tm-a,.tm-b{display:contents;}
-    .tm-tab,.tm-pop,.tm-diag,.tm-row,.tm-mv,.tm-now,.tm-opt,.tm-pick,.tm-src,.tm-card,.tm-re,.tm-n,.tm-note{--b:#02040c;border:0;margin:3px;color:var(--text);
+    .tm-tab,.tm-pop,.tm-diag,.tm-row,.tm-mv,.tm-now,.tm-opt,.tm-pick,.tm-src,.tm-card,.tm-re,.tm-n,.tm-note,.tm-g{--b:#02040c;border:0;margin:3px;color:var(--text);
       box-shadow:0 -3px 0 0 var(--b),0 3px 0 0 var(--b),-3px 0 0 0 var(--b),3px 0 0 0 var(--b);}
     .tm button{cursor:pointer;}
-    .tm-tab:focus-visible,.tm-row button:focus-visible,.tm-slot:focus-visible,.tm-mv:focus-visible,.tm-now:focus-visible,.tm-opt:focus-visible,.tm-pick:focus-visible,.tm-src:focus-visible,.tm-card:focus-visible,.tm-n:focus-visible,.tm-dh:focus-visible,.tm-link:focus-visible,.tm-x:focus-visible{outline:3px solid var(--gold);outline-offset:1px;}
+    .tm-tab:focus-visible,.tm-row button:focus-visible,.tm-slot:focus-visible,.tm-mv:focus-visible,.tm-now:focus-visible,.tm-opt:focus-visible,.tm-pick:focus-visible,.tm-src:focus-visible,.tm-card:focus-visible,.tm-n:focus-visible,.tm-g:focus-visible,.tm-dh:focus-visible,.tm-link:focus-visible,.tm-x:focus-visible{outline:3px solid var(--gold);outline-offset:1px;}
     .tm-tri{flex:none;display:inline-block;width:0;height:0;border:5px solid transparent;border-left:7px solid var(--dim);border-right:0;}
     .tm b,.tm-s b{font-weight:400;}
+    /* 言葉の途中で行が変わると読みにくい。使えんブラウザでは、ふつうの折り返しになるだけ */
+    .tm p,.tm-s p,.tm-note .grow{overflow-wrap:anywhere;word-break:auto-phrase;text-wrap:pretty;}
+    .tm .tm-tip,.tm-s .tm-tip{text-wrap:balance;}
     .tm-s>header .btn{min-height:44px;}
     .tm-s>header{padding-top:6px;padding-bottom:4px;}
     .tm-wide{display:none;}
@@ -853,7 +907,10 @@ const StUITeam = (() => {
     .tm-slot .pic{position:absolute;left:50%;bottom:36px;transform:translateX(-50%);display:flex;align-items:flex-end;justify-content:center;pointer-events:none;}
     .tm-slot .nm{position:absolute;left:1px;right:1px;bottom:0;height:31px;display:flex;align-items:center;justify-content:center;font-size:var(--nf,12px);line-height:14px;text-align:center;}
     .tm-slot .nm>span{max-height:28px;overflow:hidden;word-break:break-all;text-wrap:balance;}
-    .tm-slot.out .pic,.tm-slot.out .nm{opacity:.5;}
+    .tm-slot .tm-sb{position:absolute;left:50%;bottom:31px;transform:translateX(-50%);z-index:1;padding:0 4px;font-size:11px;line-height:14px;white-space:nowrap;background:#0b1230;color:var(--gold);box-shadow:0 0 0 1px #02040c;pointer-events:none;}
+    .tm-slot.rest .pic{opacity:.86;}
+    .tm-slot.out .pic,.tm-slot.out .tm-sb{opacity:.5;}
+    .tm-slot.rest .nm,.tm-slot.out .nm{color:var(--dim);}
     .tm-slot .plus{font-size:30px;line-height:50px;color:#cfdcff;text-shadow:0 2px 0 #02040c,2px 0 0 #02040c,-2px 0 0 #02040c,0 -2px 0 #02040c;}
     .tm-slot .lost{width:44px;height:44px;margin-bottom:8px;font-size:26px;line-height:42px;background:#2a1020;color:#ff9a8a;box-shadow:0 0 0 3px #ff5a4a;}
     .tm-slot.gone .nm{color:#ff9a8a;}
@@ -879,8 +936,9 @@ const StUITeam = (() => {
     @keyframes tmpop{from{transform:translateY(-7px);opacity:.3;}}
     .tm-pop::before{content:"";position:absolute;left:var(--x);top:-12px;margin-left:-9px;border:9px solid transparent;border-bottom-color:var(--gold);border-top:0;}
     .tm-pop p{padding:0 6px 4px;}
-    .tm-ph{display:flex;align-items:center;gap:6px;padding:0 6px 4px;min-width:0;}
+    .tm-ph{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;padding:0 6px 4px;min-width:0;}
     .tm-pn{font-size:18px;flex:0 1 auto;}
+    .tm-two{display:inline-flex;gap:5px;}
     .tm-ph .dim{margin-left:auto;}
     .tm-tools{display:flex;gap:2px;}
     .tm-tools .btn{flex:1 1 auto;min-height:44px;padding-left:8px;padding-right:8px;}
@@ -907,9 +965,6 @@ const StUITeam = (() => {
     .tm-tips p b{flex:none;width:20px;height:20px;line-height:20px;text-align:center;background:#274a8a;}
     .tm-tips p.ok b{background:#1f7a3c;}
     .tm-tips p.ng b{background:#8f5408;}
-    .tm-run{padding-bottom:7px;}
-    .tm-run>div{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:3px;}
-    .tm-run>div>span{display:inline-flex;flex-direction:column;align-items:center;font-size:12px;line-height:15px;}
     .tm-trio{display:inline-flex;align-items:center;gap:4px;font-size:15px;}
     .tm-trio b{margin-right:6px;}
     .tm-ring{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:9px 0 2px;border-top:2px solid rgba(255,255,255,.06);}
@@ -931,11 +986,13 @@ const StUITeam = (() => {
     .tm-src{flex:none;min-height:44px;padding:4px 11px;background:#131c3e;font-size:14px;color:var(--dim);}
     .tm-src b{margin-left:6px;font-size:13px;}
     .tm-src.on{--b:var(--gold);color:var(--text);background:#2c3878;}
-    .tm-rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(318px,1fr));gap:9px;padding:2px 10px;}
+    .tm-rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,370px),1fr));gap:9px;padding:2px 10px;}      /* 370px ＝ 顔・コスト3けた・棒・ボタンが重ならん幅 */
     .tm-row{position:relative;display:flex;align-items:center;min-width:0;background:linear-gradient(90deg,var(--t),rgba(20,30,66,0) 62%),#141e42;}
     .tm-row::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c);z-index:1;}
     .tm-main{flex:1;min-width:0;display:flex;align-items:center;gap:9px;padding:0 6px 0 4px;border:0;background:transparent;color:inherit;text-align:left;}
     .tm-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:5px 0;}
+    /* 名前は切らずに折る。かぶった時の番号（◯◯2・◯◯3）は名前のうしろに付くけん、「…」で切ると見分けがつかん */
+    .tm-nm,.tm-pn,.tm-nw>span,.tm-re .grow,.tm-monsheet .moninfo .big,.tm-mv .minfo .cut,.tm-picksheet>header h2{white-space:normal;overflow-wrap:anywhere;}
     .tm-nm{font-size:17px;line-height:1.3;}
     .tm-ty{display:flex;gap:4px;}
     .tm-ty .chip{min-height:18px;padding:0 6px;font-size:12px;}
@@ -960,9 +1017,24 @@ const StUITeam = (() => {
     .tm-nav{display:flex;gap:7px;overflow-x:auto;margin:-3px 0 10px;scrollbar-width:none;}
     .tm-n{flex:none;padding:0;line-height:0;background:#0c1430;--b:var(--line);opacity:.75;}
     .tm-n.on{--b:var(--gold);opacity:1;}
+    .tm-monsheet .moninfo>:first-child{position:relative;}
+    .tm-monsheet .btn.small{min-height:44px;}
+    .tm-cry{align-self:flex-start;}
+    .tm-cry.fly{position:absolute;right:0;bottom:-3px;}
+    .tm-gh{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin-top:4px;}
+    .tm-gh h3{font-size:16px;color:var(--gold);}
+    .tm-gs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:5px 0 4px;}
+    .tm-g{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;min-height:46px;padding:3px 2px 5px;background:#1b2652;--b:var(--line);font-size:15px;line-height:1.25;}
+    .tm-g:first-child{grid-column:span 2;}
+    .tm-g.on{--b:var(--gold);background:#4a380c;color:var(--gold);}
+    .tm-gd{display:flex;gap:5px;font-size:12px;white-space:nowrap;}
+    .tm-gd:empty{display:none;}
+    .tm-gd i{font-style:normal;}
+    .tm-grow>p{padding:2px 3px 0;min-height:21px;}
+    .tm-gd .up{color:#8ff0a4;}
+    .tm-gd .dn{color:#ff9a8a;}
     .tm-mh{display:flex;align-items:center;gap:8px;min-height:44px;margin-top:4px;}
     .tm-mh h3{font-size:16px;color:var(--gold);}
-    .tm-mh .btn{min-height:44px;}
     .tm-trio.mini b{display:none;}
     .tm-trio.mini{gap:3px;}
     .tm-mv{position:relative;display:block;width:calc(100% - 6px);padding:7px 11px 8px;background:#1b2652;font-size:16px;line-height:1.5;text-align:left;}
@@ -1023,6 +1095,9 @@ const StUITeam = (() => {
     .tm-card.on .tm-radio{background:var(--gold);box-shadow:0 0 0 3px var(--gold),inset 0 0 0 4px #2c1a00;}
     .tm-lack{flex:none;color:#ffc98a;}
     .tm-strip{display:inline-flex;gap:5px;min-width:0;}
+    .tm-cs{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:6px 10px;min-width:0;}
+    .tm-rest{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px;}
+    .tm-rest>span:last-child{display:flex;gap:3px;opacity:.8;}
     .tm-face.help{opacity:.62;outline:2px dashed #ffc98a;outline-offset:-2px;}
 
     /* せまい所では、はじめから2段に決めとく。なりゆきで折れると「気づき」だけ下へ落ちて散らかる */
@@ -1030,12 +1105,23 @@ const StUITeam = (() => {
       .tm-dh{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;}
       .tm-dh .tm-more-b{justify-self:end;}
     }
+    /* 背の低いスマホ（ブラウザの帯が出とると、たいていここに入る）。窓を上いっぱいまで使って、技の頭が見えるようにする */
+    @media (max-width:759px) and (max-height:760px){
+      .veil>.tm-monsheet{max-height:calc(100% - 6px);}
+      .tm-monsheet .moninfo{gap:9px;}
+      .tm-monsheet .tm-nav{margin-bottom:7px;}
+    }
     @media (max-width:380px){
       .tm-ty .chip{padding:0 4px;font-size:11px;}
       .tm-main{gap:7px;}
       .tm-bars i{width:3px;}
       .tm-row .tm-add{min-width:60px;margin-right:7px;}
       .tm-pick{padding:4px 8px;gap:3px;}
+      .tm-nav{gap:5px;}
+      .tm-picksheet>header h2{font-size:17px;line-height:1.25;}
+    }
+    @media (max-width:350px){
+      .tm-row .tm-bars{display:none;}
     }
     @media (min-width:760px){
       .tm-body{display:grid;grid-template-columns:minmax(370px,39%) minmax(0,1fr);width:100%;max-width:1500px;margin:0 auto;padding:0;overflow:hidden;}
@@ -1044,12 +1130,13 @@ const StUITeam = (() => {
       .tm-wide{display:inline;}
       .tm-pick{max-width:none;}
       .tm-monsheet{max-width:880px;}
-      .tm-monsheet .moninfo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);grid-template-rows:auto auto 1fr;gap:12px 20px;}
+      .tm-monsheet .moninfo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);grid-template-rows:auto auto auto 1fr;gap:12px 20px;}
       .tm-monsheet .moninfo>:nth-child(1){grid-area:1/1;}
       .tm-monsheet .moninfo>:nth-child(2){grid-area:2/1;}
       .tm-monsheet .moninfo>:nth-child(3){grid-area:3/1;align-content:flex-start;}
+      .tm-monsheet .moninfo>.tm-grow{grid-area:4/1;}
       .tm-monsheet .tm-mh{grid-area:1/2;align-self:start;margin:0;}
-      .tm-monsheet .moninfo>:nth-child(5){grid-area:1/2/4/2;margin-top:50px;}
+      .tm-monsheet .moninfo>:last-child{grid-area:1/2/5/2;margin-top:50px;}
       .tm-picksheet{max-width:940px;}
       .tm-picks{grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));}
       .tm-picks .tm-word{grid-column:auto;}
@@ -1069,12 +1156,23 @@ const StUITeam = (() => {
       .veil>.tm-monsheet,.veil>.tm-picksheet,.veil>.tm-choose,.veil>.tm-imp{max-width:none;}
       .tm-picksheet{height:96%;max-height:96%;}
       .tm-picksheet>.body{flex-direction:row;}
-      .tm-ptop{width:44%;overflow-y:auto;border-bottom:0;border-right:3px solid #02040c;}
+      .tm-ptop{width:46%;overflow-y:auto;border-bottom:0;border-right:3px solid #02040c;}
       .tm-four{grid-template-columns:1fr 1fr;}
-      .tm-now{font-size:14px;padding-left:7px;padding-right:5px;gap:5px;}
+      .tm-now{font-size:13px;padding-left:5px;padding-right:4px;gap:5px;}
       .tm-moves{grid-template-columns:minmax(0,1fr);}
       .tm-picks{grid-template-columns:repeat(3,minmax(0,1fr));}
       .tm-picks .tm-word{grid-column:1/-1;}
+    }
+    @media (max-width:350px),(min-width:760px) and (max-width:790px){.tm-cry.fly{position:static;}}      /* タイプの札とぶつかる幅だけ、下の段へおろす */
+    /* 小さいスマホを横に持った時。舞台を貼りつけたままやと、一覧が1行半しか見えん */
+    @media (max-height:520px) and (max-width:759px){.tm-dock{position:relative;}}
+    @media (max-height:520px) and (min-width:636px) and (max-width:759px){.tm-rows{grid-template-columns:repeat(2,minmax(0,1fr));}.tm-row .tm-bars{display:none;}}
+    /* 横に持つと高さが無い。押して選ぶ物を先に、見るだけの棒はその下に */
+    @media (max-height:520px) and (min-width:760px){
+      .veil>.tm-monsheet{max-height:calc(100% - 6px);}
+      .tm-monsheet .moninfo>.tm-grow{grid-area:2/1;}
+      .tm-monsheet .moninfo>:nth-child(2){grid-area:3/1;}
+      .tm-monsheet .moninfo>:nth-child(3){grid-area:4/1;}
     }
     @media (prefers-reduced-motion:reduce){.tm-pop,.tm-slot .mon,.tm-slot.in .pic,.tm-stage.lit>canvas{animation:none;}}
   `);
