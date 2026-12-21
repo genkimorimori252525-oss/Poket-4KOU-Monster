@@ -27,9 +27,15 @@ const [, , ONE, MANY] = process.argv, PLAN = { single: 60, double: 24, tag: 20, 
 if (!ONE) {
   const { spawn } = require('child_process');
   const R = readComments(ROOT), all = pieces(R.lines), kinds = new Set(all), few = [...R.keys].filter(([k, d]) => (R.lines[k] || []).length < d.n * 0.8).map(([k]) => k), same = twins(R.lines);
-  const bad = R.bad.length + same.length + few.length + (kinds.size < 10000 ? 1 : 0);
+  /* 書いたのに一度も流れん場面。客席がその場面の名前を1回も呼んどらんか、名前の子・技がもうおらん（改名した時に起きる） */
+  const src = fs.readFileSync(path.join(ROOT, 'src/stadium/audience.js'), 'utf8'), head = [...src.matchAll(/'([a-z.]+\.)' \+/g)].map(m => m[1]), who = new Set(), tricks = new Set();
+  const { StParty, StRental } = new Function(parts(ROOT).map(x => x[1]).join('\n') + '\nreturn {StParty,StRental};')();
+  for (const d of readMonsters(ROOT).map(m => StParty.fromMaker(m, {})).concat(StRental.LIST.map(r => StParty.fromRental(r)))) { who.add(d.name); d.moves.forEach(v => tricks.add(v.name)); }
+  for (const x of StParty.pool(null)) tricks.add(x.move.name);
+  const dead = [...R.keys.keys()].filter(k => (k.startsWith('mon.') ? !who.has(k.slice(4)) : k.startsWith('move.name.') ? !tricks.has(k.slice(10)) : !src.includes("'" + k + "'") && !head.some(h => (h === 'move.' ? /^move\.(melee|ranged|remote)$/.test(k) : h !== 'mon.' && k.startsWith(h)))));
+  const bad = R.bad.length + same.length + few.length + dead.length + (kinds.size < 10000 ? 1 : 0);
   console.log((bad ? '× ' : '○ ') + '言葉の点検  場面 ' + R.keys.size + '・コメント ' + all.length + '件（ちがう言葉 ' + kinds.size + '件）');
-  if (bad) console.log('    NG  直すところ ' + R.bad.length + '・語尾だけ違う ' + same.length + '・足りない場面 ' + few.slice(0, 8).join(' ') + '（くわしくは node tools/gen_comments.js）');
+  if (bad) console.log('    NG  直すところ ' + R.bad.length + '・語尾だけ違う ' + same.length + '・足りない場面 ' + few.slice(0, 8).join(' ') + '（くわしくは node tools/gen_comments.js）' + (dead.length ? '\n        一度も流れん場面 ' + dead.slice(0, 20).join(' ') : ''));
   Promise.all(Object.keys(PLAN).map(f => new Promise(done => {
     const c = spawn(process.execPath, [__filename, f, PLAN[f]], { stdio: ['ignore', 'pipe', 'inherit'] }); let t = '';
     c.stdout.on('data', d => { t += d; }); c.on('close', code => done({ code, t }));

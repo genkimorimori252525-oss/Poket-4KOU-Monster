@@ -58,7 +58,9 @@ const StAudience = (() => {
     [/^(ko|last|flow\.turn|clash|shout)/, ['any.hype', 'any.wow', 'any.tense']],
     [/^(endure|sliver|low|flow\.even|need)/, ['any.tense', 'any.tense', 'any.hype']],
     [/^(dodge|hit\.(huge|ohko|big)|speed|move\.first|foresee)/, ['any.wow', 'any.wow', 'any.kao', 'any.hype']],
-    [/^(read\.lose|switch\.bad|shout\.(ng|dodge\.fail)|st\.|para|flinch|recoil|trap|flow\.behind)/, ['any.sad', 'any.laugh']],
+    [/^send/, ['any.good', 'any.wow', 'any.hype']],       // 写真は本物の友達かもしれん。出てきた所に「わろた」は、姿を笑ったように読める
+    [/^(read\.lose|switch\.bad|st\.|flow\.behind)/, ['any.sad', 'any.tense']],      // 負けとる側・読まれた側は笑わん
+    [/^(shout\.(ng|dodge\.fail)|para|flinch|recoil|trap)/, ['any.sad', 'any.laugh']],
     [/^(hit\.(tiny|friendly|shallow)|fail|hold|move\.fast)/, ['any.laugh', 'any.kao']],
     [/^(read|switch\.good|hit\.(combo|crit|finish)|cover|heal|buff|flow\.lead)/, ['any.good', 'any.good', 'any.hype']]
   ];
@@ -74,9 +76,10 @@ const StAudience = (() => {
     ['greet', /こんにち|こんばん|おはよ|はじめまして|初見|わこつ|よろしく|うぽつ|ただいま|きたよ|来たよ/],
     ['ask', /[?？]\s*$|(?:なに|何|どう|どこ|いつ|なんで|教えて|おしえて)(?:[かなの]*)$/],
     ['brag', /勝った|かった[！!]|俺つよ|つよい俺|余裕|楽勝|天才|見たか|どや|ドヤ|計算どおり|計画どおり|読みどおり|完璧/],
+    ['praise', /かっこ|カッコ|かわい|可愛|好き|すき|最高|えらい|ナイス|推し|神(?![経様話社])/],      // 「やばい、かっこよすぎ」は悲鳴やのうてほめ言葉
     ['sad', /やば|負け|まけ|つら|辛|くやし|悔し|だめだ|ダメだ|無理|むり|終わった|おわった|こわい|怖|泣|しんど|助けて/],
     ['cheer', /がんば|頑張|いけ|行け|耐え|たえ|ふんば|かわせ|よけ|勝て|勝つ|たの[むん]|頼む|まだいける|今だ/],
-    ['praise', /すご|すげ|かっこ|カッコ|かわい|可愛|うま|つよ|強い|神|最高|好き|すき|推し|えらい|ナイス/],
+    ['praise', /すご|すげ|うま|つよ|強い|神/],
     ['laugh', /(?:ｗ|ww|[^a-z]w|草|笑[)）]?)\s*$/i]
   ];
 
@@ -207,7 +210,7 @@ const StAudience = (() => {
             for (const t of list(m.types)) K.push(['send.type.' + t, 1.2]);
             if (back && ev.why === 'switch') K.push(['send.back', 6]);
           }
-          if (left === 1 && !first) say([['send.last', 6], ['mon.' + (m ? m.name : ''), 1]], n + 1.2, c, { span: 2 });
+          if (left === 1 && !first) { say([['send.last', 6], ['mon.' + (m ? m.name : ''), 1]], n + 1.2, c, { span: 2 }); if (r.next() < 0.3) this._wave('wave.name', 6, c, 1.4); }
           else say(K, n, c, { span: 1.8 });
           /* 2体ならんだ所 */
           if (first && m && on(x => x.side === m.side).length > 1 && this._once('dual' + ev.side)) say('send.dual', 0.8, c, { from: 0.6 });
@@ -268,7 +271,7 @@ const StAudience = (() => {
         }
 
         case 'foresee': say([['foresee', 5], ['move.name.' + ev.name, 3]], 1.8, who(ev.m, { v: short(ev.name) }), { span: 1.8 }); this._using(ev, view); break;
-        case 'cover': say([['cover.on', 5]], 1.5, who(ev.m, { v: 'かばう' })); break;
+        case 'cover': if (on(x => view.mons[ev.m] && x.side === view.mons[ev.m].side).length > 1) say([['cover.on', 5]], 1.5, who(ev.m, { v: 'かばう' })); break;      // 守る相手がおらん時は黙る
 
         case 'buff': {
           const up = ev.d >= 0;
@@ -432,7 +435,7 @@ const StAudience = (() => {
       if (!f) return;
       const k = Math.min(f.m, ev.m) + ':' + Math.max(f.m, ev.m), was = M.fast[k], who = this._who(view, f.m);
       M.fast[k] = f.m;
-      if (was == null) { if (this._once('spd' + k)) this._say([['speed.first', 6], ['train', 2]], M.turn < 3 ? 1.8 : 2.4, who, { from: 0.1, span: 1.4 }); }
+      if (was == null) { if (this._once('spd' + k)) this._say([['speed.first', 6], ['train.fast', 3]], M.turn < 3 ? 1.8 : 2.4, who, { from: 0.1, span: 1.4 }); }
       else if (was !== f.m) this._say('speed.flip', 2, who, { from: 0.1 });
     }
 
@@ -444,7 +447,7 @@ const StAudience = (() => {
 
       if (x.t === 'dodge') {
         const n = M.dodge[x.m] = (M.dodge[x.m] || 0) + 1, low = was < 0.25;
-        say([['dodge', heavy ? 2 : 5], heavy ? ['dodge.big', 7] : null, low ? ['dodge.pinch', 6] : null, n > 1 ? ['dodge.chain', 5, { ...d, x: n }] : null], heavy ? 5 : low || n > 1 ? 3.4 : 2.2, { ...c, p: d.p }, { span: heavy ? 2 : 1.3 });
+        say([['dodge', heavy ? 2 : 5], heavy ? ['dodge.big', 7] : null, low ? ['dodge.pinch', 6] : null, n > 1 ? ['dodge.chain', 5, { ...d, x: n }] : null, n > 1 ? ['train.dodge', 3, d] : null], heavy ? 5 : low || n > 1 ? 3.4 : 2.2, { ...c, p: d.p }, { span: heavy ? 2 : 1.3 });
         if (M.order[x.m] === 'dodge') say('shout.dodge.ok', 3, { ...d, m: d.m }, { from: 0.6, span: 1.6 });
         if (M.fresh[x.m]) say('switch.good', 1.8, d, { from: 0.5 });
         if (heavy && this.rng.next() < 0.22) this._chain('chain.dodge', { t, v }, 1.4);
@@ -458,6 +461,7 @@ const StAudience = (() => {
       if (x.cover) say('cover', 2.4, { ...c, t }, { span: 1.6 });
       if (x.endure) {
         say([['endure', 8], ['shout.guard.ok', 3]], 7.5, d, { span: 2.4 });
+        if (this.rng.next() < 0.4) this._wave('wave.name', 7, d, 1.1);
         return;
       }
       /* 誰かに集中してねらわれとる */
@@ -509,8 +513,8 @@ const StAudience = (() => {
       if (!mv || !mv.power || x.read || x.lost || x.combo || x.cover || x.delayed || list(x.hits).length || M.hold[x.m] || M.fresh[x.m] || M.order[x.m] || M.order[x.by]) return;
       if (!M.b[x.by] || M.b[x.by].buf.atk || M.b[x.m].buf.def || (act && act.spread) || (mv.ex && mv.ex.speedy)) return;
       const F = FORMATS[view.fmt] || { k: 1 }, usual = mv.power * 100 / 150 * RULE.K * F.k * (list(A.types).includes(mv.type) ? RULE.stab : 1) / (RULE.hpBase + 50 * RULE.hpMul), q = cut / usual;
-      if (q > 1.75 && cut >= 0.3) this._say('train', 1.5, c, { from: 0.9, span: 1.6 });
-      else if (q < 0.5 && mv.power >= 26) this._say('train', 1.4, d, { from: 0.9, span: 1.6 });
+      if (q > 1.75 && cut >= 0.3) this._say([['train.heavy', 5], ['train', 1.5]], 1.7, c, { from: 0.9, span: 1.6 });
+      else if (q < 0.5 && mv.power >= 26) this._say([['train.hard', 5], ['train', 1.5]], 1.6, d, { from: 0.9, span: 1.6 });
     }
 
     /* 残りわずか */
@@ -544,9 +548,9 @@ const StAudience = (() => {
       const left = this._alive(view, D.side), lost = !left || ((view.rule || {}).cost !== false && M.own[D.side] - D.cost <= 0);   // 所持コストが尽きるのも負け
       const c = this._who(view, ev.m, { o: foe ? color(A.side) : '' }), k = foe ? this._who(view, ev.by) : null;
       const n = foe ? M.ko[ev.by] = (M.ko[ev.by] || 0) + 1 : 0, first = M.dead === 1, trade = M.kos.some(s => s !== D.side);
-      const tick = M.cause === 'tick';
+      const tick = M.cause === 'tick', self = M.cause === 'recoil' || !!(A && A !== D && A.side === D.side);      // 反動か、味方の技。誰の手柄でもないけん「倒した！」とは言わん
       M.cause = ''; M.kos.push(D.side);
-      const K = [['ko', 6], first ? ['ko.first', 5] : null, trade ? ['ko.trade', 8] : null, tick ? ['ko.tick', 6] : null];
+      const K = [[self ? 'ko.self' : 'ko', 6], first && !self ? ['ko.first', 5] : null, trade ? ['ko.trade', self ? 3 : 8] : null, tick ? ['ko.tick', 6] : null];
       if (foe) {
         if (D.cost - A.cost >= 12) K.push(['ko.upset', 4, k]);
         if (M.koBy[A.side] === ev.m) K.push(['ko.revenge', 6, k]);
@@ -556,7 +560,8 @@ const StAudience = (() => {
       /* もう負けとる陣営に「まだいける」と言わせん */
       say(K, lost ? 5 : 7.5, lost ? { ...c, s: '' } : c, { span: 2.4 });
       const z = this.rng.next();
-      if (z < 0.3) this._wave('wave.ko', 6, k || c, 0.5); else if (z < 0.52 && !lost) this._chain('chain.ko', c, 1.8);
+      if (n > 1 && z < 0.4) this._wave('wave.name', 7, k, 0.6);      // 続けて倒した子は、客席に名前を呼ばれる
+      else if (z < 0.3 && !self) this._wave('wave.ko', 6, k || c, 0.5); else if (z < 0.52 && !lost) this._chain('chain.ko', c, 1.8);
       if (left === 1 && !lost) {
         const L = view.mons.find(m => m && m.side === D.side && this._live(m)), other = two ? this._alive(view, 1 - D.side) : 0;
         if (other === 1) { say('last.both', 3.4, this._who(view, L.id), { from: 1.4, span: 2.4 }); if (this.rng.next() < 0.5) this._wave('wave.last', 6, this._who(view, L.id), 2); }
