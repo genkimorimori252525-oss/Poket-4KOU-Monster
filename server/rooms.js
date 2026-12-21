@@ -28,7 +28,8 @@ const TIME = {                 // ぜんぶ秒
   told: 3,                     // 一瞬切れただけなら黙っとく。これだけ戻らんかったら、みんなに知らせる
   host: 15,                    // 部屋主の線が切れて、次の人へ渡すまで
   seat: 180, person: 300,      // 切れた人の席を空けるまで／名簿から消すまで（試合中は数えん）
-  room: 600                    // 全員の線が切れた部屋を片付けるまで
+  room: 600,                   // 全員の線が切れた部屋を片付けるまで
+  result: 90                   // 結果が出てから、誰も押さんでも部屋へもどるまで。部屋主がスマホを置いたままでも、次が始められる
 };
 const PIC = 64 * 1024;         // 部屋で見せる顔。これより重い写真は部屋では出さん（試合ではちゃんと出る）
 const QUIET = new Set(['cheer', 'seen', 'ping', 'undo']);        // 多すぎても黙って捨てるもの
@@ -59,7 +60,8 @@ class Room {
     this.arena = arena; this.code = code; this.opt = opt; this.state = 'lobby';
     this.people = new Map(); this.host = null; this.maker = null;
     this.seats = this.blank(opt.fmt); this.queue = []; this.streak = null; this.games = 0;
-    this.duel = null; this.timer = null; this.emptyAt = 0; this.dirty = true; this.dead = false;
+    this.duel = null; this.emptyAt = 0; this.endAt = 0; this.dirty = true; this.dead = false;
+    this.timer = null; this.due = 0; this.rang = false;                       // 目覚まし／鳴る時刻／いま鳴ったところか
   }
   get F() { return this.arena.S.StCfg.FORMATS[this.opt.fmt]; }
   blank(fmt) { const F = this.arena.S.StCfg.FORMATS[fmt]; return Array.from({ length: F.sides * F.seatsPerSide }, () => ({ who: null, cpu: null, ready: false, temp: false })); }
@@ -308,12 +310,13 @@ class Room {
     /* 連勝。タッグは2人で1組と数える */
     const ids = r.win < 0 ? [] : this.duel.who.filter((id, i) => id && this.sideOf(i) === r.win && this.people.has(id)), key = ids.join();
     this.streak = !key ? null : { id: ids[0], ids, name: ids.map(id => this.people.get(id).name).join('・'), n: this.streak && this.streak.ids.join() === key ? this.streak.n + 1 : 1 };
-    this.state = 'result';
+    this.state = 'result'; this.endAt = this.arena.clock.now();
     for (const s of this.seats) s.ready = false;
     this.send(r); this.touch();
   }
   again() {
-    if (this.state !== 'result') refuse('not_now', this.state === 'battle' ? 'まだ試合中です' : 'もう部屋にもどっています');
+    if (this.state === 'lobby') return;                // もうもどっとる。2回押しても、誰も困らん
+    if (this.state === 'battle') refuse('not_now', 'まだ試合中です');
     const r = this.duel.result;
     this.state = 'lobby'; this.duel = null;
     for (let i = 0; i < this.seats.length; i++) if (this.seats[i].temp) this.free(i);       // 空席を埋めとっただけのCPUは帰る
@@ -325,10 +328,11 @@ class Room {
   /* 来とる用を全部すませて、次の用の時刻に目覚ましを1つだけかける */
   tick() {
     if (this.dead) return;
-    const clock = this.arena.clock;
+    const clock = this.arena.clock, rang = this.rang;
     let next = Infinity, more = true;
+    this.rang = false;
     for (let i = 0; more && !this.dead && i < 200; i++) {
-      more = false; next = this.duel ? this.duel.poll() : Infinity;
+      more = false; next = this.duel ? this.duel.poll(rang) : Infinity;
       const now = clock.now(), at = (t, fn) => { if (more) return; if (now >= t) { fn(); more = true; } else next = Math.min(next, t); };
       const L = [...this.people.values()];
       for (const p of L) {
@@ -338,12 +342,15 @@ class Room {
         at(p.offAt + TIME.person * 1000, () => this.remove(p));
       }
       if (this.host && !this.host.on && this.state !== 'battle' && L.some(p => p !== this.host && p.on && !p.tv)) at(this.host.offAt + TIME.host * 1000, () => this.passHost());
+      if (this.state === 'result') at(this.endAt + TIME.result * 1000, () => this.again());
       if (L.some(p => p.on)) this.emptyAt = 0;
       else { this.emptyAt = this.emptyAt || now; at(this.emptyAt + TIME.room * 1000, () => this.close()); }
     }
     if (this.dead) return;
-    clock.clearTimeout(this.timer); this.timer = null;
-    if (next < Infinity) this.timer = clock.setTimeout(() => { this.timer = null; this.arena.stir.add(this); this.arena.settle(); }, Math.max(0, next - clock.now()) + 1);
+    const due = Math.max(next, clock.now()) + 1;
+    if (this.timer && this.due <= due) return;         // もっと早い目覚ましがかかっとる。1通届くたびにかけ直しよったら、いつまでも鳴らん
+    clock.clearTimeout(this.timer); this.timer = null; this.due = due;
+    if (due < Infinity) this.timer = clock.setTimeout(() => { this.timer = null; this.rang = true; this.arena.stir.add(this); this.arena.settle(); }, due - clock.now());
   }
 }
 

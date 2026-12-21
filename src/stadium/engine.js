@@ -433,8 +433,8 @@ const StEngine = (() => {
       if (ex.foe && chance(st, ex.foe.p)) buff(st, ev, D, A, ex.foe.stat, ex.foe.d, ex.foe.turns);
       if (ex.flinch && T && T.plan[D.id] && !T.moved[D.id] && chance(st, ex.flinch)) { T.flinch[D.id] = 1; ev.push({ t: 'flinch', m: D.id }); }
     }
-    for (const D of hit) if (D.hp <= 0) { faint(st, ev, D, A); if (st.phase === 'over') return; }
-    if (A.dead || A.slot < 0) return;
+    faint(st, ev, hit.filter(D => D.hp <= 0), A);
+    if (st.phase === 'over' || A.dead || A.slot < 0) return;
     if (ex.drain && dealt > 0) {
       const h = Math.min(A.maxHp - A.hp, Math.max(1, Math.round(dealt * ex.drain)));
       if (h > 0) { A.hp += h; ev.push({ t: 'heal', m: A.id, heal: h, hp: A.hp, max: A.maxHp }); }
@@ -444,7 +444,7 @@ const StEngine = (() => {
       const d = Math.max(1, Math.round(dealt * ex.recoil)), real = Math.min(A.hp, d);
       A.hp -= real; A.tally.taken += real;
       ev.push({ t: 'recoil', m: A.id, dmg: d, hp: A.hp, max: A.maxHp });
-      if (A.hp <= 0) faint(st, ev, A, null);
+      if (A.hp <= 0) faint(st, ev, [A], null);
     }
   }
 
@@ -490,8 +490,21 @@ const StEngine = (() => {
     ev.push({ t: 'status', m: D.id, by: by.id, k, turns: RULE[k].turns });
   }
 
-  function faint(st, ev, D, by) {
-    if (D.dead) return;
+  /* 1つの技で何体も同時に倒れることがある（味方を巻きこむ技も）。
+     **全員を倒してから、陣営の負けを決める。** 1体ずつ決着まで進めとったら、先の1体で試合が終わった時に
+     残りの子が「体力0やのに倒れとらん」まま残った（でたらめ対戦640試合の検査で見つけた）。
+     相手から先に数えるけん、相打ちなら撃ったほうの勝ち */
+  function faint(st, ev, list, by) {
+    const mine = by ? by.side : -1, down = list.filter(D => !D.dead).sort((a, b) => (a.side === mine) - (b.side === mine));
+    for (const D of down) fall(st, ev, D, by);
+    for (const id of new Set(down.map(D => D.side))) {
+      const side = st.sides[id];
+      if (st.phase === 'over' || side.out) continue;
+      if (!st.mons.some(m => m.side === id && !m.dead)) sideOut(st, ev, side, 'wipe');
+      else if (st.rule.cost && side.own <= 0) sideOut(st, ev, side, 'cost');
+    }
+  }
+  function fall(st, ev, D, by) {
     const side = st.sides[D.side], foe = by && by.side !== D.side ? by : null;
     D.dead = true; D.hp = 0; leave(st, D); D.st = null;
     if (foe) foe.tally.ko++;
@@ -504,9 +517,6 @@ const StEngine = (() => {
         if (g > 0) { s.own += g; ev.push({ t: 'own', side: s.id, d: g, own: s.own, max: s.ownMax, why: 'gain' }); }
       }
     }
-    const wiped = !st.mons.some(m => m.side === side.id && !m.dead);
-    if (wiped) sideOut(st, ev, side, 'wipe');
-    else if (st.rule.cost && side.own <= 0) sideOut(st, ev, side, 'cost');
   }
 
   function sideOut(st, ev, side, why) {
@@ -552,7 +562,7 @@ const StEngine = (() => {
       const by = st.mons[m.st.by];
       if (by && by.side !== m.side) by.tally.dealt += real;
       ev.push({ t: 'tick', m: m.id, k, dmg: d, hp: m.hp, max: m.maxHp });
-      if (m.hp <= 0) { faint(st, ev, m, by && by.id !== m.id ? by : null); if (st.phase === 'over') return; }
+      if (m.hp <= 0) { faint(st, ev, [m], by && by.id !== m.id ? by : null); if (st.phase === 'over') return; }
     }
 
     const due = st.delayed.filter(x => x.at <= st.turn);
@@ -562,7 +572,7 @@ const StEngine = (() => {
       if (!D) { ev.push({ t: 'fail', m: A.id, i: x.i, why: 'no_target' }); continue; }
       const h = strike(st, { ...T, plan: {}, hits: {}, fresh: {}, shout: { [D.id]: T.shout[D.id] } }, A, x.i, D, { delayed: true, noRead: true });
       ev.push(h);
-      if (D.hp <= 0) { faint(st, ev, D, A); if (st.phase === 'over') return; }
+      if (D.hp <= 0) { faint(st, ev, [D], A); if (st.phase === 'over') return; }
     }
 
     for (const m of st.mons) {

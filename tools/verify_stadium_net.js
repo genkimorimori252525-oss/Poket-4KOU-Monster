@@ -20,8 +20,9 @@ const http = require('http');
 if (typeof WebSocket === 'undefined') { console.error('この検査は Node 22 以上で動かしてください（いまは ' + process.version + '）'); process.exit(1); }
 
 const ROOT = path.join(__dirname, '..');
-const { startArena } = require('../server/arena.js');
+const { startArena, checkPage, portOf } = require('../server/arena.js');
 const { MAX } = require('../server/rooms.js');
+const { Duel } = require('../server/duel.js');
 
 /* ---------- 数える ---------- */
 let good = 0; const bad = [], notes = [];
@@ -367,9 +368,17 @@ const TESTS = {
     for (let i = 0; i < 300 && !mt.over; i++) { const n = mt.n; await Promise.all([a, b].map(k => k.have('batch', x => x.n === n))); a.send({ t: 'seen', n }); await a.sync(); clock.go(6); }
     ok(mt.over, '1人が見終わらんでも、5秒で次へ進んで最後まで行く');
     await a.sync(); ok(a.got.some(x => x.t === 'result') && a.got.filter(x => x.t === 'batch' && x.n > 1).every(x => Object.values(x.think).some(L => L.some(t => t.picks.length && t.picks[0].terms))), '考えの内訳と結果が届く');
-    /* サーバーは、待っとるあいだに1席ずつ先に考える。まとめて考えた時（ひとり用）と、同じ試合になっとるか */
+    /* サーバーは、待っとるあいだに細切れで先に考える。まとめて考えた時（ひとり用）と、同じ試合になっとるか */
     const alone = new S.StMatch({ fmt: mt.fmt, seed: mt.seed, rule: mt.rule, sides: mt.setup }); alone.start(); while (!alone.over) alone.step();
     same([alone.n, alone.view('all')], [mt.n, mt.view('all')], '先に考えておいても、ひとり用で進めた時とまったく同じ試合になる');
+    /* 強いCPUが4人おっても、サーバーは固まらんか。見るたびに4ミリ秒進む時計で、1回に何歩ぶん考えたかを数える */
+    let ms = 1000, steps = 0, most = 0;
+    const D = new Duel({ S, clock: { now: () => (ms += 4) }, game: 'x', fmt: mt.fmt, seed: 5, rule: mt.rule, sides: mt.setup.map(s => ({ ...s, seats: s.seats.map(p => ({ ...p, cpu: 3 })) })), timer: 45, who: [null, null, null, null], info: {},
+      house: { here: () => ['p'], fans: () => [], send() {}, tell() {}, notice() {}, crash() {}, done() {} } });
+    D.begin(); const g = D.pon; D.pon = { next() { steps++; return g.next(); } };
+    ms += 100; D.poll(false); ok(steps === 0, '誰かの1通が届いたついでには、考えない');
+    for (let i = 0; D.pon && i < 1000; i++) { const was = steps; ms += 100; D.poll(true); most = Math.max(most, steps - was); }
+    ok(!D.pon && steps > 40 && most <= 4, '強いCPUの考えごとは、少しずつ区切って進める', { ぜんぶで: steps, 一度に: most });
   },
 
   async '弾幕'() {
@@ -456,6 +465,8 @@ const TESTS = {
       const t = await raw('GET ' + p); ok(t.startsWith('HTTP/1.1 4') && !t.includes('ひみつの中身'), '外のファイルは出ない: ' + p.slice(0, 40), t.slice(0, 60));
     }
     ok((await raw('GET /__shell/data-index')).startsWith('HTTP/1.1 204'), '制作ツールの保存の口は、無いと静かに答える（画面側で赤い文字を出さん）');
+    same([checkPage(ROOT, path.join(dir, 'なし.html')).state, A.page().state], ['none', 'old'], '画面のファイルが無い・部品とちがう時は、そうと分かる');
+    same([portOf([], {}), portOf(['--port', '9000'], { PORT: '1' }), portOf(['--port=9001'], {}), portOf([], { PORT: '9002' }), portOf(['--port', 'abc'], {}), portOf(['--port', '70000'], {})], [8787, 9000, 9001, 9002, null, null], 'ポートの選び方');
     for (const m of ['POST', 'PUT', 'DELETE']) ok((await raw(m + ' /arena/info')).startsWith('HTTP/1.1 4'), m + ' は受けつけない');
     const get = async (p, h) => fetch('http://localhost:' + PORT + p, { headers: h });
     const i = await (await get('/arena/info')).json(); ok(i.ok === true && i.name === '四皇スタジアム' && Array.isArray(i.urls) && i.urls.every(u => /^http:\/\/[\d.]+:\d+\/$/.test(u)), '/arena/info', i);
@@ -585,7 +596,8 @@ const TESTS = {
     ok(look.images.normal === pic && B1.room.seats[0].team[0].look === look, '顔の絵が付いてきて、部屋が動いても同じ物を使い回す');
 
     /* 試合 */
-    A1.start(); await till(() => scr[0] && scr[1] && scr[1].batches.length, '試合が始まる');
+    const pass = []; for (const k of ['batch', 'wait']) A1.on(k, m => pass.push(k + m.n));
+    A1.start(); await till(() => scr[0] && scr[1] && scr[1].batches.length, '試合が始まる'); await till(() => pass.includes('wait1'), '番を待つ知らせ'); ok(pass[0] === 'batch1', '部屋の画面からも、試合の進みぐあいを聞ける', pass);
     const mt = room(code).duel.mt, keep = scr[1].ses, line = name => [...A.arena.links].find(l => l.who && l.who.name === name).conn;
     ok(A1.session === scr[0].ses && keep.kind === 'net' && keep.pack.mons[0].hid && !keep.pack.mons[3].hid, 'session が出て、相手の子は隠れとる');
     C1.hello('あとから'); C1.on('match', ses => { scr[2] = screen(ses); });
@@ -665,6 +677,17 @@ const TESTS = {
     const said = []; P.on('err', e => said.push(e));
     ok(await P.team(big) === true && said.some(e => e.code === 'heavy' && e.msg.includes('鳴き声')), '重すぎる時は、鳴き声を省いて送ったと教える', said.map(e => e.msg));
     ok(await till(() => room(code).people.get(P.id).team.length === 6, '重い四皇モンが届く'), 'その四皇モンは、ちゃんと届いとる');
+
+    /* 合言葉をまちがえても、いまの部屋に居るまま。名前を変えても、つなぎ直したことにはならん */
+    const seen = []; for (const k of ['open', 'name', 'gone', 'room']) P.on(k, () => seen.push(k)); ses.on('close', e => seen.push(e.gone ? '試合が無い' : '切れた'));
+    P.join('ZZZZ'); await till(() => said.some(e => e.code === 'no_room'), '無い部屋だと言われる'); ok(P.room && P.room.code === code && P.session === ses, '合言葉をまちがえても、いまの部屋に居るまま');
+    P.hello('スマホ改'); await till(() => P.name === 'スマホ改', '名前が変わる'); ok(!seen.includes('open') && seen.includes('name'), '名前を変えただけで「つながった」とは言わない', seen);
+    /* 寝とるあいだに試合が終わって、部屋ももどっとった */
+    freeze(); await b.ask({ t: 'giveup', seat: 1 }); ok(room(code).state === 'result', '寝とるあいだに試合が終わる');
+    clock.go(88); ok(room(code).state === 'result', '結果のまま90秒は待つ'); clock.go(3); ok(room(code).state === 'lobby', '部屋主が押さんでも、部屋へもどる'); seen.length = 0;
+    t.sleep(60000); t.doc.dispatchEvent(new Event('visibilitychange')); await till(() => seen.includes('gone'), '試合が無くなったと知らされる');
+    ok(P.session === null && P.room.state === 'lobby' && P.seat === 0 && seen.includes('試合が無い'), '画面を戻したら、もう部屋にもどっとったと分かる。席はそのまま', seen);
+    P.again(); await b.sync(); await nap(50); ok(said.every(e => e.re !== 'again'), 'もどったあとに「部屋へもどる」を押しても、何も言われない');
     P.close(); await b.ask({ t: 'leave' }); pipe.close(); for (const x of pipes) x.c.destroy();
 
     /* サーバーを閉じて、もう一度立てる */

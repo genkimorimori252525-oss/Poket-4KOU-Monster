@@ -9,7 +9,7 @@
      node server/arena.js --port 9000     … PORT=9000 でも同じ
 
    検査からは startArena() で呼ぶ（tools/verify_stadium_net.js）。
-     const a = await startArena({ port: 0, quiet: true, clock });   …   await a.close();
+     const a = await startArena({ port: 0, clock });   …   await a.close();
    ============================================================ */
 'use strict';
 const fs = require('fs');
@@ -59,18 +59,20 @@ function monsterShelf(root, S, warn) {
 /* 日付で見ると、git で取ってきただけで「古い」と騒ぐ。build.js は部品をそのままの文字で埋め込むけん、
    いまの部品が HTML の中にそっくり入っとるかを見れば確実に分かる。→ {state:'ok'|'none'|'old', files:[違うもの]} */
 function checkPage(root, file) {
+  const lf = s => s.replace(/\r\n/g, '\n');            // Windows の git は、取ってくる時に改行を書きかえることがある
   let html;
-  try { html = fs.readFileSync(file, 'utf8'); } catch (e) { return { state: 'none', files: [] }; }
+  try { html = lf(fs.readFileSync(file, 'utf8')); } catch (e) { return { state: 'none', files: [] }; }
   const read = f => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch (e) { return null; } };
   const tpl = read('src/stadium.tpl.html') || '', files = [];
-  const see = (name, text) => { if (text && text.trim() && !html.includes(text)) files.push(name); };
+  const see = (name, text) => { if (text && text.trim() && !html.includes(lf(text))) files.push(name); };
   try {
     for (const f of require(path.join(root, 'tools', 'stadium_files.js')).ALL) see('src/stadium/' + f, read('src/stadium/' + f));
     if (tpl.includes('/*__BAKED__*/')) see('data/monsters', require(path.join(root, 'tools', 'gen_baked.js')).bakedSource(root));
+    if (tpl.includes('/*__COMMENTS__*/')) see('data/comments', require(path.join(root, 'tools', 'gen_comments.js')).commentsSource(root));
     if (tpl.includes('/*__STARTER__*/')) see('data/moves/library.json', require(path.join(root, 'tools', 'gen_starter.js')).genStarterSource(JSON.parse(read('data/moves/library.json'))));
-    for (const f of ['fx_core.js', 'fx_rebuilt_moves.js', 'move_range.js', 'moves.js', 'cost.js', 'anims.js', 'anims_rebuilt_moves.js']) see('src/' + f, read('src/' + f));
-    if (tpl.split(/\/\*__[A-Z_]+__\*\//).some(x => x.trim() && !html.includes(x))) files.push('src/stadium.tpl.html');
-  } catch (e) { return { state: 'ok', files: [] }; }     // 確かめる側が転んだだけ。遊ぶのは止めん
+    for (const f of ['store_bridge.js', 'fx_core.js', 'fx_rebuilt_moves.js', 'roster.js', 'sfx_bank.js', 'move_range.js', 'moves.js', 'cost.js', 'anims.js', 'anims_rebuilt_moves.js', 'audio_ui.js']) see('src/' + f, read('src/' + f));
+    if (lf(tpl).split(/\/\*__[A-Z_]+__\*\//).some(x => x.trim() && !html.includes(x))) files.push('src/stadium.tpl.html');
+  } catch (e) { /* 確かめる側が転んだだけ。そこまでに分かった分で答える */ }
   return { state: files.length ? 'old' : 'ok', files };
 }
 

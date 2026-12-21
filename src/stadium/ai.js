@@ -576,5 +576,37 @@ const StAI = (() => {
     return { cmd: { slots, shout: null }, think };
   }
 
-  return { LEVEL, choose, chooseG, replace, imagine, learn };
+  /* ---------- 選出 ----------
+     見せ合いのあと、誰を・どの順で出すか。相手について見えとるのは、名前・タイプ・コストだけ（人と同じ条件）。
+     1体ずつの向き合いを総当たりで見積もって、相手の顔ぶれ全体に当たりがよい組を選ぶ。
+     o = {mine:[MonDef], foes:[{name,types,cost}], n:出す数, slots:場に並ぶ数, level, rng} → {order:[手持ちの番号…], think} */
+  function roster(o) {
+    const n = Math.min(o.n, o.mine.length), L = LEVEL[o.level] || LEVEL[1], rng = o.rng || new RNG(1), all = o.mine.map((_, i) => i);
+    if (!o.level || !o.foes.length) return { order: all.slice(0, n), think: [] };           // よわい子は並べたとおりに出す
+    const dummy = StParty.pool(null).slice(0, 4).map(x => x.move), blank = {}; for (const k in MEAN) blank[k] = 50;
+    const foes = o.foes.map(f => ({ name: f.name, types: f.types, cost: f.cost, stats: blank, per: {}, moves: dummy }));
+    const st = imagine(E.viewFor(E.create({ fmt: 'single', seed: 1, sides: [o.mine, foes].map(mons => ({ seats: [{ mons }] })) }).state, 0), rng), M = st.mons.slice(0, o.mine.length), F = st.mons.slice(o.mine.length);
+    /* 1ターンに何割けずれるか。休みの長い技は、そのぶん割り引く。2本目も見るのは、主力を休ませとる間があるけん */
+    const rate = (A, D) => {
+      const v = A.moves.map((mv, i) => { if (mv.kind === 'support') return 0; const e = E.estimate(st, A.id, i, D.id); return Math.min(1.05, e.avg / D.maxHp) * (1 - e.dodge) / (1 + mv.wait * 0.35) * (o.slots > 1 && E.modeOf(mv) !== 'one' ? 1.2 : 1); }).sort((a, b) => b - a);
+      return v[0] * 0.65 + (v[1] || 0) * 0.35;
+    };
+    const G = M.map(A => F.map(D => ({ hit: rate(A, D), hurt: rate(D, A), fast: clamp((E.speed(st, A.id) - E.speed(st, D.id)) / 100, -1, 1) * 0.12 })));
+    const val = g => g.hit - g.hurt + g.fast, mean1 = (a, f) => a.reduce((x, y) => x + f(y), 0) / a.length, fog = all.map(() => (rng.next() - 0.5) * L.noise * 0.05);
+    const own = i => mean1(G[i], val) + fog[i];
+    let best = null;
+    for (let bits = 1; bits < 1 << all.length; bits++) {
+      const set = all.filter(i => bits >> i & 1); if (set.length !== n) continue;
+      /* 相手の1体ごとに「いちばん向いとる子」が居るか、と、組の地力 */
+      const v = mean1(F.map((_, j) => j), j => Math.max(...set.map(i => val(G[i][j]) + fog[i]))) * 0.55 + mean1(set, own) * 0.45;
+      if (!best || v > best.v) best = { set, v };
+    }
+    /* 先頭。いつも一番の子から出したら読まれるけん、近い点の子にもゆずる */
+    const order = best.set.slice().sort((a, b) => own(b) - own(a)), lead = softmax(order.map(i => ({ i, score: own(i) * 100 })), 5, rng);
+    order.splice(order.indexOf(lead.i), 1); order.unshift(lead.i);
+    const pc = x => +(x * 100).toFixed(1);
+    return { order, think: all.map(i => ({ m: i, label: M[i].name, pick: order.indexOf(i) + 1, score: pc(own(i)), terms: [['T', '攻める', pc(mean1(G[i], g => g.hit))], ['T', '受ける', pc(-mean1(G[i], g => g.hurt))], ['R', '先に動けそう', pc(mean1(G[i], g => g.fast))]] })) };
+  }
+
+  return { LEVEL, choose, chooseG, replace, imagine, learn, roster };
 })();

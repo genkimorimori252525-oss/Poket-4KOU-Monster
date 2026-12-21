@@ -24,7 +24,7 @@ const StUIBattle = (() => {
     const two = P.sides.length === 2, mySides = [...new Set(S.me.map(i => P.seats[i].side))];
     const player = S.me.length > 0, hot = mySides.length > 1;          // hot: 1台を渡し合う対戦（たがいの入力は隠す）
     let view = S.view, stage = null, dm = null, au = null, ready = false, dead = false, playing = false, over = null, replay = null;
-    let queue = [], offs = [], shownN = 0, playT = 0, waitInfo = null, waitT = 0;
+    let queue = [], offs = [], noted = new Set(), shownN = 0, playT = 0, waitInfo = null, waitT = 0;
     let cmd = null;                                                    // いま開いとる盤 {seat, L, k:何枠め, picks, shout, page}
     let sentN = {}, handed = -1, autoAll = false, talkT = 0, tab = 'log', lastOwn = {}, best = null, cheerN = [], betMine = -1, bets = null, stampAt = 0;
     const logBox = el('div.bt-log'), thinkBox = el('div.bt-think'), manBox = el('div.bt-man');
@@ -88,7 +88,7 @@ const StUIBattle = (() => {
       stage.pov = mySides.length ? mySides[0] : 0;
       stage.speed = opt.speed; stage.shake = opt.shake;
       dm = new StDanmaku(dcv); applyDm();
-      if (info.audience) { au = new StAudience((info.seed || 1) + 77); au.volume = S.kind === 'net' ? 0.35 : player ? 0.7 : 0.9; }
+      if (info.audience) seatAudience();
       fit();
       stage.on('ev', onEv);
       offs = [S.on('batch', b => { queue.push(b); if (playing && queue.length > 1) stage.skip(); pump(); }), S.on('wait', onWait), S.on('over', o => { replay = o && o.replay; finish(); }),
@@ -106,6 +106,14 @@ const StUIBattle = (() => {
         if (S.live && !playing && !queue.length) { S.seen(S.n); after(); }
       });
     }
+    /* ひとりの時の客席。試合の外の事情（連勝中・初めて・夜中・相手の格）も教えとくと、始まる前の声が変わる */
+    function seatAudience() {
+      const R = StSave.d.record, t = new Date(), solo = S.kind === 'local' && player && !hot;
+      au = new StAudience((info.seed || 1) + 77); au.volume = S.kind === 'net' ? 0.35 : player ? 0.7 : 0.9;
+      au.setup({ kind: S.replay ? 'replay' : S.kind === 'net' ? 'net' : player ? info.kind || 'free' : 'watch', level: info.level, scenery: info.scenery, me: S.me, hour: t.getHours(), dow: t.getDay() });
+      if (solo) au.setup({ streak: Math.max(0, R.run), losing: Math.max(0, -R.run), first: !R.games, again: !!info.again });
+    }
+    const npc = l => { if (opt.npc) for (const x of l) dm.push(x.c, x.after); };
     function applyDm() { dm.enabled = opt.dm; dm.opacity = opt.dmOpacity; dm.scale = opt.dmScale; dm.showNpc = opt.npc; dcv.style.visibility = opt.dm ? '' : 'hidden'; }
 
     async function pump() {
@@ -113,10 +121,11 @@ const StUIBattle = (() => {
       playing = true;
       while (queue.length && !dead) {
         const b = queue.shift();
-        playT = 0; closeBoard(); record(b);
+        playT = 0; closeBoard(); noted = new Set();
         /* 何回ぶんも溜まっとる（画面が寝とった等）なら、古い分は絵を飛ばして追いつく */
         try { if (queue.length >= 1) stage.set(b.view); else await stage.play(b, { speed: opt.speed }); } catch (e) { console.error('[舞台] 再生', e); stage.set(b.view); }
         if (dead) return;
+        record(b);
         view = b.view; shownN = b.n; syncTop(view);
         S.seen(b.n);
       }
@@ -132,6 +141,7 @@ const StUIBattle = (() => {
 
     function onEv(x) {
       const e = x.e, v = x.view;
+      note(e, v);
       if (e.t === 'own') setOwn(e.side, e.own, true);
       if (e.t === 'send') dot(e.m, 'on'); if (e.t === 'recall') dot(e.m, ''); if (e.t === 'faint') dot(e.m, 'dead');
       if (e.t === 'turn') { score.t.textContent = String(e.n); }
@@ -139,7 +149,11 @@ const StUIBattle = (() => {
       if (e.t === 'out' && score[e.side]) score[e.side].e.classList.add('out');
       /* 相手の数字は割合で届くけん、「最大体力の何割を持っていったか」で比べる */
       for (const r of [e].concat(e.res || [])) if (r.t === 'hit' && r.real / r.max > (best ? best.p : 0)) { const w = v.mons[r.by], q = w && w.moves[r.i]; best = { p: r.real / r.max, by: r.by, m: r.m, name: q && q.name || e.name || '' }; }
-      if (au && opt.npc) for (const c of au.react(e, v)) dm.push(c.c, c.after / Math.max(1, opt.speed * 0.8));
+      if (au) {
+        dm.npcMax = e.t === 'end' ? 60 : e.t === 'faint' || e.t === 'begin' ? 36 : 24;      // ここぞの場面だけ、画面を埋めてよい
+        const l = au.react(e, v), quiet = x.skip && e.t !== 'faint' && e.t !== 'end';        // 絵を飛ばした時に、飛ばした分の声までいっぺんに流さん
+        for (const c of l) if (opt.npc && !quiet) dm.push(c.c, c.after / Math.max(1, opt.speed * 0.8));
+      }
       if (info.talk) {
         if (e.t === 'turn' && e.n === 1) say(info.talk.start);
         if (e.t === 'send' && e.why === 'replace' && e.side === info.talk.side && v.mons.filter(m => m.side === e.side && !m.dead).length === 1) say(info.talk.ace);
@@ -155,7 +169,7 @@ const StUIBattle = (() => {
       dm.push({ ...c, kind: c.stamp ? 'stamp' : 'say' });
       if (c.name) { talk.push(c); if (talk.length > 60) talk.shift(); if (tab === 'men') paintTab(); }
       if (c.id && stage && stage.scenery && stage.scenery.jump) stage.scenery.jump(c.id);
-      if (S.kind === 'local' && au && opt.npc && c.own) for (const x of au.echo(c.text)) dm.push(x.c, x.after);
+      if (S.kind === 'local' && au && c.own) npc(au.echo(c.text, view));
     }
     function onCheer(c) {
       if (c.n) cheerN = c.n; else if (c.side >= 0) cheerN[c.side] = (cheerN[c.side] || 0) + 1;
@@ -448,10 +462,19 @@ const StUIBattle = (() => {
     }
     const men = () => el('div.col', { style: { gap: '2px' } }, talk.slice().reverse().map(c => el('div.small', null, el('span', { style: { color: 'var(--cool)' } }, (c.name || '') + ' '), el('span', null, c.text))), talk.length ? null : el('div.small.dim', null, 'まだコメントがありません'));
 
-    function record(b) {
-      const ls = b.ev.map(e => [e.t, StText.log(e, b.view)]).filter(x => x[1]);
-      for (const [t, x] of ls) logBox.append(el('div', { cls: t === 'turn' ? 'tn' : t === 'faint' || t === 'out' || t === 'end' ? 'hotl' : '' }, x));
+    /* 記録は、画面で起きた順に1行ずつ書く。まとめて先に書くと、絵が始まる前に「だれが倒れたか」が横の窓で分かってしまう */
+    function note(e, v) {
+      if (noted.has(e)) return;
+      noted.add(e);
+      const x = StText.log(e, v), t = e.t;
+      if (!x) return;
+      logBox.append(el('div', { cls: t === 'turn' ? 'tn' : t === 'faint' || t === 'out' || t === 'end' ? 'hotl' : '' }, x));
       while (logBox.childElementCount > 400) logBox.firstChild.remove();
+      const p = logBox.parentElement; if (p) { logBox.scrollTop = logBox.scrollHeight; p.scrollTop = p.scrollHeight; }
+    }
+    /* 流し終わった後の片付け。絵を飛ばして書けとらん分と、CPUの考え（これも先に見えたら手がばれる） */
+    function record(b) {
+      for (const e of b.ev) note(e, b.view);
       if (b.think) {
         for (const k in b.think) for (const t of b.think[k]) {
           const m = view.mons[t.m];
@@ -500,6 +523,7 @@ const StUIBattle = (() => {
       if (one && !S.replay) {
         const R = StSave.d.record, my = view.mons.filter(m => m.side === mySides[0]);
         R.games++; if (mine === true) R.win++; else if (mine === false) R.lose++; else R.draw++;
+        R.run = mine === true ? Math.max(0, R.run) + 1 : mine === false ? Math.min(0, R.run) - 1 : R.run;
         R.kos += my.reduce((x, m) => x + m.tally.ko, 0); R.reads += my.reduce((x, m) => x + m.tally.read, 0); StSave.save();
       }
       const val = m => m.tally.dealt + m.tally.ko * 40 + m.tally.read * 12 + m.tally.clash * 12 + m.tally.dodge * 12, L = view.mons.slice().sort((x, y) => val(y) - val(x)), mvp = L.find(m => w < 0 || m.side === w) || L[0];
@@ -551,7 +575,7 @@ const StUIBattle = (() => {
       get stage() { return stage; }, get dm() { return dm; }, get state() { return { playing, cmd, over, shownN, view, queue: queue.length, tab, ready }; }, session: S,
       tick(dt) {
         if (stage) { stage.update(dt); stage.draw(); }
-        if (dm) { if (au && opt.npc && !playing && ready && !over) for (const x of au.tick(dt, view)) dm.push(x.c, x.after); dm.update(dt); dm.draw(); }
+        if (dm) { if (au && ready) npc(au.tick(dt, playing ? null : view)); dm.update(dt); dm.draw(); }
         if (talkT > 0 && (talkT -= dt) <= 0) bubble.hidden = true;
         tickClock(dt);
         /* 万が一、舞台が終わりを返さんかったら、絵を飛ばしてでも試合を進める */

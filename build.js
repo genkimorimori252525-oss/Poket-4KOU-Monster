@@ -38,11 +38,20 @@ const MODULES = {
   '/*__ROSTER__*/'  : read('roster.js'),
 };
 
+/* 四皇スタジアム（5つめの画面）。部品の並びは tools/stadium_files.js が正で、サーバーと検査も同じ表を読む。
+   /*__COMMENTS__*​/ は、ひとりの時の客席の言葉。data/comments/*.txt が正で、言葉はコードに1つも書かん。
+   この3つの印は stadium.tpl.html にしか無いけん、前からある4画面の中身は1バイトも変わらん */
+const { ALL: STADIUM_FILES } = require('./tools/stadium_files.js');
+MODULES['/*__STADIUM__*/'] = STADIUM_FILES.map(f => read('stadium/' + f)).join('\n');
+MODULES['/*__BAKED__*/']   = require('./tools/gen_baked.js').bakedSource(ROOT);
+MODULES['/*__COMMENTS__*/'] = require('./tools/gen_comments.js').commentsSource(ROOT);
+
 const TARGETS = [
   ['lab.tpl.html',      'shioumon_effect_lab.html'],
   ['battle.tpl.html',   'shioumon_field_test.html'],
   ['audiolab.tpl.html', 'shioumon_audio_lab.html'],
   ['creator.tpl.html',  'shioumon_creator.html'],
+  ['stadium.tpl.html',  'shioumon_stadium.html'],
 ];
 
 if (!fs.existsSync(DIST)) fs.mkdirSync(DIST, { recursive: true });

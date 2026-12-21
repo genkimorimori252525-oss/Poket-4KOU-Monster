@@ -24,7 +24,7 @@ const StSave = (() => {
       timer: 45                     // みんなで遊ぶ時の持ち時間（部屋を作る時の既定）
     },
     clear: {},                      // 四皇チャレンジで勝った相手 {id: 回数}
-    record: { games: 0, win: 0, lose: 0, draw: 0, kos: 0, reads: 0 },
+    record: { games: 0, win: 0, lose: 0, draw: 0, kos: 0, reads: 0, run: 0 },   // run＝いまの連勝（負けが続いとる時はマイナス）
     imports: [],                    // 読み込んだ個体（制作ツールの JSON そのまま）
     seenHelp: false
   });
@@ -51,7 +51,7 @@ const StSave = (() => {
     }
     const c = obj(s.clear);
     for (const k of Object.keys(c).slice(0, 60)) b.clear[k.slice(0, 30)] = Math.round(num(c[k], 0, 99999, 0));
-    for (const k of Object.keys(b.record)) b.record[k] = Math.round(num(r[k], 0, 1e7, 0));
+    for (const k of Object.keys(b.record)) b.record[k] = Math.round(num(r[k], k === 'run' ? -9999 : 0, 1e7, 0));
     b.imports = (Array.isArray(s.imports) ? s.imports : []).filter(m => m && typeof m === 'object').slice(0, IMPORTS_MAX);
     b.seenHelp = !!s.seenHelp;
     return b;

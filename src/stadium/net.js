@@ -29,16 +29,17 @@ const StNet = (() => {
 
   /* ---------- この画面はどこから来たか ---------- */
   /* → {ok, name, ver, urls:[スマホで開ける住所…], …} ／ サーバーから配られとらんなら null */
-  let asked = null;
+  let asked = null, known = null;
   function info() {
     if (!onWeb()) return Promise.resolve(null);
     if (!asked) asked = fetch('./arena/info', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(x => (x && x.ok === true ? x : null)).catch(() => null)
-      .then(x => { if (!x) asked = null; return x; });
+      .then(x => { if (x) known = x; else asked = null; return x; });
     return asked;
   }
   /* 友達に見せる住所（QRにする）。localhost のまま見せると、読んだスマホは自分自身を開こうとする */
   async function invite(code, o) {
-    const i = await info(), self = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+    asked = null;                                      // 聞き直す。Wi-Fi をつなぎ替えると住所が変わる
+    const i = await info() || known, self = /^(localhost|127\.|\[::1\])/.test(location.hostname);
     return (self && i && i.urls[0] || location.origin + '/') + '?room=' + code + (o && o.tv ? '&tv=1' : '');
   }
 
@@ -112,7 +113,7 @@ const StNet = (() => {
     let tries = 0, upAt = 0, heard = 0, probe = 0, slow = 0, told = false, dueAt = 0;
     let handT = 0, retryT = 0, probeT = 0;
     let id = null, name = '', typed = '', room = null, rooms = [], cur = null;             // name: サーバーが決めた名前（かぶると番号が付く）／typed: 本人が打った名前
-    let want = null, tv = false, left = null;                                              // want: 入っとるつもりの部屋／left: 出たつもりの部屋
+    let want = null, tv = false, left = null, strayed = false;                             // want: 入っとるつもりの部屋／left: 出たつもりの部屋／strayed: 名簿から消えとって、入り直しよる最中
     let held = [], job = Promise.resolve();
 
     const tabs = channel(() => (dead || stopped ? '' : token.get()));
@@ -183,12 +184,15 @@ const StNet = (() => {
     /* ---------- 届いた物 ---------- */
     const TAKE = {
       welcome(m) {
+        id = m.id; name = m.name; token.set(m.token);
+        if (up) { B.emit('name', name); return; }      // 名前を変えただけ。線はそのまま
         clearTimeout(handT);
-        up = true; upAt = now(); told = false; id = m.id; name = m.name; token.set(m.token);
+        up = true; upAt = now(); told = false;
         if (m.ver !== VER) oops('ver', 'サーバーとゲーム画面の版がちがいます。ページを開きなおしてください');
         const mail = held; held = []; for (const h of mail) clearTimeout(h.t);
+        strayed = !m.room && !!room;                                                   // 長く切れて名簿から消えた・サーバーが立て直された
         if (m.room && m.room === left) raw({ t: 'leave' });                            // 切れとるあいだに「出る」を押しとった
-        else if (want && m.room !== want) raw({ t: 'join', code: want, tv });         // 長く切れて名簿から消えとった。観客として入り直す
+        else if (want && m.room !== want) raw({ t: 'join', code: want, tv });         // 観客として入り直す
         left = null;
         for (const h of mail) raw(h.m);
         const back = ever; ever = true;
@@ -209,19 +213,20 @@ const StNet = (() => {
           }
         }
         for (const p of m.people) p.you = p.id === id;
-        room = m; want = m.code;
-        if (m.state === 'lobby' && cur) cur._end();
+        room = m; want = m.code; strayed = false;
+        if (m.state === 'lobby' && cur) cur._end('切れているあいだに、試合が終わっていました');
         B.emit('room', room); both('people', room.people);
       },
       match(m) {
         if (!room) return;                             // もう部屋を出た
         if (!m.pack) { if (cur && cur.g === m.g) cur._sync(m); return; }
+        if (cur) cur._end();
         cur = session(m);
         B.emit('match', cur);
       },
       me(m) { if (cur) { cur.me.splice(0, 9, ...m.me); both('me', { me: cur.me }); } },
-      batch(m) { if (cur) cur._batch(m); },
-      wait(m) { if (cur) cur._wait(m); },
+      batch(m) { if (cur) cur._batch(m); B.emit('batch', m); },
+      wait(m) { if (cur) cur._wait(m); B.emit('wait', m); },
       bets(m) { if (cur) cur._keep('bets', m); B.emit('bets', m); },
       cheer(m) {
         for (const [by, side] of m.more || []) both('cheer', { side, n: m.n, by });
@@ -230,7 +235,14 @@ const StNet = (() => {
       result(m) { if (cur) cur._result(m); B.emit('result', m); },
       say(m) { m.own = !!m.id && m.id === id; both('say', m); },
       err(m) {
-        if (m.code === 'no_room' && m.re === 'join') { want = null; if (room) { room = null; cur = null; B.emit('room', null); } }
+        if (m.re === 'join') {                         // 入れんかった。もとの部屋に居るままなら、そのまま
+          if (strayed) {
+            strayed = false; if (m.code === 'no_room') m.msg = 'つないでいた部屋は、もうありません';
+            if (cur) cur._end(m.msg);
+            room = null; cur = null; B.emit('room', null);
+          }
+          want = room ? room.code : null;
+        }
         both('err', m);
       },
       pong() {}
@@ -273,8 +285,8 @@ const StNet = (() => {
           delete sent[seat]; if (up) raw({ t: 'undo', n: S.n, seat });
           return true;
         },
-        seen(n) { if (n > shown) { shown = n; if (n === got) post({ t: 'seen', n }); } finish(); },
-        giveUp(seat) { if (!over) post({ t: 'giveup', seat }); },
+        seen(n) { if (n > shown) { shown = n; if (n === got && !gone) post({ t: 'seen', n }); } finish(); },
+        giveUp(seat) { if (!over && !gone) post({ t: 'giveup', seat }); },
         say: c.say, cheer(side) { if (!gone) c.cheer(side); }, bet(side) { if (!gone) c.bet(side); },
         hold() {}, close() { E.clear(); },
 
@@ -307,7 +319,13 @@ const StNet = (() => {
         _keep(k, v) { kept[k] = v; if (on) E.emit(k, v); },
         _result(r) { over = r; finish(); },
         _back() { if (shown === got && got) post({ t: 'seen', n: got }); },
-        _end() { gone = true; }
+        /* もうこの試合は無い。結果まで届いとるなら、画面は最後まで見せてよい（部屋主が先に「部屋へもどる」を押しただけ）。
+           届いとらんなら、切れとるあいだに終わっとった。続きは永久に来んけん、そう言う */
+        _end(why) {
+          if (gone) return;
+          gone = true; wait = null;
+          if (why && !over) { E.emit('close', { msg: why, gone: true }); B.emit('gone', { session: S, msg: why }); }
+        }
       };
       /* 新しく見えた技を持ち物へ書き足してから渡す（書き足さんと、画面が絵を描けん） */
       function apply(b) { S.n = b.n; S.view = b.view; StMatch.reveal(S.pack, b.fresh); }
@@ -338,7 +356,7 @@ const StNet = (() => {
       hello(n) { n = String(n == null ? '' : n); if (n === typed) return; typed = n; if (up) raw({ t: 'hello', name: n }); },
       make(opt, o) { left = null; want = null; tv = !!(o && o.tv); post({ t: 'make', opt, tv }); },
       join(code, o) { left = null; want = String(code || '').toUpperCase(); tv = !!(o && o.tv); post({ t: 'join', code: want, tv }); },
-      leave() { left = room ? room.code : want; want = null; room = null; cur = null; post({ t: 'leave' }); B.emit('room', null); },
+      leave() { left = room ? room.code : want; want = null; room = null; if (cur) cur._end(); cur = null; post({ t: 'leave' }); B.emit('room', null); },
 
       sit(seat) { post({ t: 'sit', seat }); }, stand() { post({ t: 'stand' }); }, queue(on) { post({ t: 'queue', on: on !== false }); },
       /* 使う四皇モンを渡す。重い写真は縮めてから送るけん、少し後になる。続けて ready() を呼んでも順番は守る */

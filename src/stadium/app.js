@@ -12,7 +12,7 @@ const StApp = (() => {
   const trail = [], screens = {};
 
   function register() {
-    for (const u of [StUIMenu, StUITeam, StUIRoom, StUIBattle]) Object.assign(screens, u.screens);
+    for (const u of [StUIMenu, StUITeam, StUIPick, StUIRoom, StUIBattle]) Object.assign(screens, u.screens);
   }
 
   /* ---------- 行き来 ---------- */

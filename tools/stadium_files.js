@@ -7,8 +7,8 @@ const PURE = [            /* Node でも動く。DOM・canvas・音・時計に�
   'rental.js', 'trainers.js', 'qr.js'
 ];
 const BROWSER = [         /* 画面だけ */
-  'sprites.js', 'scenery.js', 'danmaku.js', 'sound.js',
+  'sprites.js', 'scenery.js', 'danmaku.js', 'audience.js', 'sound.js',
   'save.js', 'dex.js', 'kit.js', 'stage.js', 'local.js', 'net.js',
-  'ui_battle.js', 'ui_team.js', 'ui_menu.js', 'ui_room.js', 'app.js'
+  'ui_battle.js', 'ui_pick.js', 'ui_team.js', 'ui_menu.js', 'ui_room.js', 'app.js'
 ];
 module.exports = { PURE, BROWSER, ALL: PURE.concat(BROWSER) };

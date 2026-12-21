@@ -24,7 +24,7 @@ const TIME = {                 // ぜんぶ秒
   grace: 10,                   // 戻ってきた人に、最低これだけは残す
   gap: 0.65,                   // CPUどうしの試合で、演出と演出のあいだに置く間（ひとり用と同じ）
   bets: 12,                    // CPUどうしの試合で、予想を待つ長さ
-  muse: 0.3, breath: 0.05,     // 配ってから、CPUが次の手を考え始めるまで（先に絵を送り終わらせる）／1席ぶん考えるごとに、届いとる物をさばく間
+  slice: 0.012, breath: 0.012, // CPUに1回に考えさせる長さ／そのたびに、届いとる物をさばく間
   cheer: 0.12                  // 応援はこのあいだの分をまとめて配る（全員で連打しても線が詰まらん）
 };
 const STRIKES = 3;             // 続けてこれだけ時間切れになったら「居らん人」とみなす
@@ -44,7 +44,7 @@ class Duel {
     this.until = new Array(n).fill(0); this.strike = new Array(n).fill(0); this.graced = new Array(n).fill(0);
     this.asked = 0; this.at = -1; this.first = 0;        // いまの1回を配った時刻／時計を回し始めた時刻（-1＝まだ）／誰かが最初に見終わった時刻
     this.asleep = false; this.autos = []; this.thought = {};
-    this.mind = []; this.mindAt = 0;                     // これから考えるCPUの席／考え始めてよい時刻
+    this.pon = null; this.ponAt = 0; this.rang = false;  // CPUの考えごと（null＝もう決まっとる）／つぎに続きを考える時刻
     this.last = null; this.late = []; this.over = false; this.result = null;      // last＝いちばん新しい1回ぶん、late＝その中で時間切れやった席
     this.bets = new Map(); this.betOpen = true;
     this.cheers = o.sides.map(() => 0); this.cheerDue = 0; this.cheerBy = [];
@@ -101,7 +101,9 @@ class Duel {
   }
 
   /* ---------- 時計 ---------- */
-  poll() {
+  /* rang＝時計が鳴って呼ばれた（誰かの1通が届いたついで、ではなく） */
+  poll(rang) {
+    this.rang = !!rang;
     let due = this.cheerDue || Infinity;
     if (this.cheerDue && this.clock.now() >= this.cheerDue) { this.flushCheer(); due = Infinity; }
     /* 1回まわるごとに必ず何か1つ進む。400回まわっても終わらんのは不具合やけん、そこで手を離す */
@@ -121,7 +123,7 @@ class Duel {
     if (this.asleep) { this.asleep = false; this.seen.clear(); this.asked = now; this.at = -1; this.first = 0; }
 
     const left = this.mt.waiting(), human = this.mt.needs().some(s => this.human(s));
-    if (human && !left.length) { this.step(); return 0; }              // 全員の手がそろった。見終わっとるかはもう関係ない
+    if (human && !left.length) return this.go();                       // 全員の手がそろった。見終わっとるかはもう関係ない
     if (this.at < 0) {
       const due = this.seenBy(here);
       if (now < due) return due;
@@ -132,23 +134,27 @@ class Duel {
     if (!human) {                                                      // CPUだけが動く番
       let due = this.at;
       if (!this.mt.cpu.some(c => c == null)) due += (this.betOpen && !this.allBet() ? TIME.bets : TIME.gap) * 1000;
-      if (now < due) return due;
-      this.step(); return 0;
+      return now < due ? due : this.go();
     }
     const late = left.filter(s => now >= this.until[s]);
     if (!late.length) return Math.min(...left.map(s => this.until[s]));
-    for (const s of late) this.auto(s);
-    return 0;
+    this.auto(late[0]);                                                // 1席ずつ。4人いっぺんに考えさせると、そのぶん長く固まる
+    return late.length > 1 ? now + TIME.breath * 1000 : 0;
   }
-  /* CPUの手は、人が選んどるあいだに1席ずつ先に考えておく。step() の中でまとめて考えると、強いCPUが4人おる試合で
-     サーバーが1秒以上固まって、ほかの部屋のコメントまで止まる。使う種も見える物も同じやけん、いつ考えても答えは変わらん */
+  /* 進める。CPUがまだ考えよるなら、考え終わるまで待つ */
+  go() { const at = this.ponder(); if (this.pon) return at; this.step(); return 0; }
+  /* CPUの手は、人が選んどるあいだに細切れで考えさせておく。まとめて考えると、強いCPUが4人おる試合で
+     サーバーが1秒以上固まって、ほかの部屋のコメントまで止まる。いつ考えても答えが同じことは StMatch が請け合っとる。
+     考えるのは時計が鳴った時だけ。1通届くたびに考えとったら、30人がいっせいにコメントした時に返事がどんどん遅れる。
+     返り値は、つぎに続きを考える時刻（考えることが無ければ Infinity） */
   ponder() {
-    if (this.over || this.asleep || !this.mind.length) return Infinity;
-    if (this.clock.now() < this.mindAt) return this.mindAt;
-    const s = this.mind.shift(), mt = this.mt;
-    try { if (!mt.cmds[s]) { const r = mt.think(s, mt.cpu[s]); if (mt.submit(s, r.cmd).ok) this.thought[s] = r.think; } }
+    const now = this.clock.now();
+    if (!this.pon || this.asleep) return Infinity;
+    if (now < this.ponAt || !this.rang) return this.ponAt;
+    try { while (!this.pon.next().done) if (this.clock.now() - now >= TIME.slice * 1000) return this.ponAt = this.clock.now() + TIME.breath * 1000; }
     catch (e) { /* step() がもう一度考える。そこでも転ぶなら、引き分けで畳む */ }
-    return this.mindAt = this.clock.now() + TIME.breath * 1000;
+    this.pon = null;
+    return Infinity;
   }
   limit(seat) { return this.strike[seat] >= STRIKES ? Math.min(TIME.short, this.timer) : this.timer; }
 
@@ -192,7 +198,7 @@ class Duel {
     this.last = b; this.late = autos;
     this.autos = []; this.thought = {};                // 誰かの降参で入力がまるごと流れた時は、ここで一緒に捨てる
     this.asked = this.clock.now(); this.at = -1; this.first = 0;
-    this.mind = this.mt.needs().filter(s => !this.human(s)); this.mindAt = this.asked + TIME.muse * 1000;
+    this.pon = this.mt.needs().some(s => !this.human(s)) ? this.mt.ponder() : null; this.ponAt = this.asked + TIME.breath * 1000;
     this.deal(e => this.batch(e));
     if (this.mt.over) this.finish();
   }
