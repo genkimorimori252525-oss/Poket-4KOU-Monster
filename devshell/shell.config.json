@@ -34,6 +34,10 @@
     {
       "label": "制作ツール",
       "file": "shioumon_creator.html"
+    },
+    {
+      "label": "四皇スタジアム",
+      "file": "shioumon_stadium.html"
     }
   ],
   "verifyStages": [
@@ -98,6 +102,11 @@
     {
       "key": "shioumon_scene_sfx_v1",
       "label": "シーン音",
+      "shape": "object"
+    },
+    {
+      "key": "shioumon_stadium_v1",
+      "label": "スタジアムの編成と戦績",
       "shape": "object"
     }
   ],

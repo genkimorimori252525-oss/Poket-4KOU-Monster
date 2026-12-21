@@ -70,13 +70,15 @@ const StEngine = (() => {
       const side = { id: si, name: s.name || '', own: 0, ownMax: 0, out: false, rank: 0, slots: new Array(F.slots).fill(-1) };
       st.sides.push(side);
       s.seats.forEach((p, k) => {
-        const seat = { id: st.seats.length, side: si, name: p.name || '', shoutQ: 0, mons: [],
+        /* roster＝見せ合いで見せた顔ぶれ。この中から選んで出してきた時だけ入る（全員出とるなら、伏せる意味が無い） */
+        const roster = p.roster && p.roster.length > p.mons.length ? p.roster.map(d => ({ name: d.name, types: d.types.filter(Boolean), cost: d.cost })) : null;
+        const seat = { id: st.seats.length, side: si, name: p.name || '', shoutQ: 0, mons: [], roster,
           slots: s.seats.length > 1 ? [k] : Array.from({ length: F.slots }, (_, i) => i) };
         st.seats.push(seat);
         for (const d of p.mons) {
           const stats = StParty.raised(d.stats, d.style), max = Math.round(RULE.hpBase + stats.hp * RULE.hpMul);
           const m = { id: st.mons.length, seat: seat.id, side: si, name: d.name, types: d.types.filter(Boolean), stats,
-            per: { ...d.per }, cost: d.cost, hp: max, maxHp: max, slot: -1, dead: false, moves: d.moves.map(compile),
+            per: { ...d.per }, cost: d.cost, hp: max, maxHp: max, slot: -1, met: false, dead: false, moves: d.moves.map(compile),
             cd: d.moves.map(x => (StParty.waitOf(x.cooldown) >= RULE.bigWait ? RULE.bigFirst : 0)), seen: d.moves.map(() => false), buffs: {}, st: null, trap: 0,
             tally: { dealt: 0, taken: 0, ko: 0, dodge: 0, clash: 0, read: 0, turns: 0 } };
           st.mons.push(m); seat.mons.push(m.id);
@@ -97,7 +99,7 @@ const StEngine = (() => {
 
   function enter(st, ev, id, slot, why) {
     const m = st.mons[id];
-    m.slot = slot; m.buffs = {}; m.trap = 0;
+    m.slot = slot; m.met = true; m.buffs = {}; m.trap = 0;
     st.sides[m.side].slots[slot] = id;
     ev.push({ t: 'send', m: id, side: m.side, slot, why, hp: m.hp, max: m.maxHp });
   }
@@ -617,9 +619,12 @@ const StEngine = (() => {
 
      見える … 名前・タイプ・体力の割合・状態・能力変化・コスト・**一度使った技**
      見えん … 能力の数字・性格・育て方・まだ使っとらん技・体力の実数（割合に直してから渡す）
+     　　　　 見せ合いから選んで出してきた相手は、**だれが来とるのかも、出てくるまで分からん**（anon。候補は seat.roster）
 
      who = 席の番号（その陣営のぶんは全部見える）／ 省略 = 観客（どっちも見えん）／ 'all' = 全部（リプレイ・CPU観戦） */
+  const UNKNOWN = '？？？';
   const sideOf = (st, who) => (who != null && st.seats[who] ? st.seats[who].side : -1);
+  const anon = (st, id) => !st.mons[id].met && !!st.seats[st.mons[id].seat].roster && st.phase !== 'over';
   const pc = (x, max) => (x > 0 ? Math.max(1, Math.round(x / max * 100)) : 0);
   function viewFor(st, who) {
     const v = clone(st), side = sideOf(st, who);
@@ -633,6 +638,9 @@ const StEngine = (() => {
       delete m.stats; delete m.per;
       m.moves = m.moves.map((x, i) => (m.seen[i] ? x : { hid: true }));
       m.cd = m.cd.map((c, i) => (m.seen[i] ? c : 0));
+      if (!anon(st, m.id)) continue;
+      m.anon = true; m.name = UNKNOWN; m.types = []; m.cost = 0;
+      m.moves = Array.from({ length: StParty.MOVES_MAX }, () => ({ hid: true })); m.cd = m.moves.map(() => 0); m.seen = m.moves.map(() => false);     // 技の数で見分けがつかんように
     }
     return v;
   }
@@ -660,7 +668,7 @@ const StEngine = (() => {
     return ev.map(fix);
   }
 
-  return { create, needs, legal, check, resolve, giveUp, viewFor, eventsFor, estimate, speed: (st, m) => speedOf(st.mons[m]), stat: (st, m, k) => stat(st.mons[m], k),
+  return { create, needs, legal, check, resolve, giveUp, viewFor, eventsFor, anon, UNKNOWN, estimate, speed: (st, m) => speedOf(st.mons[m]), stat: (st, m, k) => stat(st.mons[m], k),
     obedience: (st, m) => obedience(st.mons[m]), readUp: (st, m) => readBonus(st.mons[m]), modeOf, catOf, compile, targetsOf: (st, m, i) => targetsOf(st, st.mons[m], st.mons[m].moves[i]),
     bonusOf, quarterOf, clone, fork, live };
 })();

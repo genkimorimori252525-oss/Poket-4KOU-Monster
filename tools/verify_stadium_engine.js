@@ -10,7 +10,8 @@
    見るもの:
    1. でたらめな手で最後まで遊んで、体力・コスト・場所の数えが狂わんか。必ず終わるか
    2. 決定論 —— 同じ種と同じ入力なら、同じ試合になるか（リプレイが嘘をつかんか）
-   3. 隠す決まり —— 相手の能力・性格・育て方・まだ使っとらん技が、渡す中身のどこにも混ざっとらんか
+   3. 隠す決まり —— 相手の能力・性格・育て方・まだ使っとらん技が、渡す中身のどこにも混ざっとらんか。
+      見せ合いから選んで出してきた相手が誰かも、出てくるまで分からんか
    4. CPUが、見えんはずのものを見とらんか（相手の中身だけすり替えて、同じ手を選ぶか）
    5. 強さの段が、名前どおり強いか
    6. 掟 —— タイプ相性表が無い／一撃必殺が無い／戦闘に Math.random や時計が無い／育て方でコストが変わらん
@@ -28,7 +29,7 @@ const only = process.argv.slice(2), FMT = Object.keys(C.FORMATS);
 /* 引数なしの時は、節を4つの組に分けて同時に走らせる。中身は1つも減らさん */
 if (!only.length) {
   const { spawn } = require('child_process');
-  const sets = [['でたらめ', '断る', '同じ試合'], ['隠す', '掟'], ['見えん', 'いつも', '先に'], ['強さ']];
+  const sets = [['でたらめ', '断る', '同じ試合'], ['隠す', '掟'], ['見えん', 'いつも', '先に', '選び方'], ['強さ']];
   Promise.all(sets.map(a => new Promise(done => {
     const c = spawn(process.execPath, [__filename, ...a], { stdio: ['ignore', 'pipe', 'inherit'] }); let t = '';
     c.stdout.on('data', d => { t += d; }); c.on('close', code => done({ code, t }));
@@ -192,6 +193,45 @@ part('相手の手の内を隠す', () => {
   return '見えた技 ' + seen + '・伏せたまま ' + shut;
 });
 
+part('見せ合いから選んだ子は、出てくるまで隠す', () => {
+  let hid = 0, came = 0;
+  for (const fmt of FMT) for (let i = 1; i <= 6; i++) {
+    const F = C.FORMATS[fmt], r = new RNG(i * 131 + 7), sides = []; let no = 0;
+    for (let s = 0; s < F.sides; s++) {
+      const seats = [];
+      for (let p = 0; p < F.seatsPerSide; p++) {
+        const all = []; while (all.length < F.maxMons) all.push({ ...pool[r.int(0, pool.length - 1)], name: 'かお' + ++no + 'ばん', style: STYLE[r.int(0, STYLE.length - 1)] });
+        const see = all.map(d => ({ name: d.name, types: d.types, cost: d.cost })), o = S.StAI.roster({ mine: all, foes: see, n: F.mons, slots: F.slots, level: i % 4, rng: new RNG(i + no) });
+        ok(o.order.length === F.mons && new Set(o.order).size === F.mons && o.order.every(x => all[x]), fmt + '：CPUの選び方が変', o.order);
+        seats.push({ name: '席' + no, cpu: i % 3, mons: o.order.map(x => all[x]), roster: all });
+      }
+      sides.push({ name: '陣営' + s, seats });
+    }
+    const m = new StMatch({ fmt, seed: i * 3, sides }), eyes = [undefined, 0, m.st.seats.length - 1], packs = eyes.map(w => JSON.parse(JSON.stringify(m.pack(w)))), met = new Set();
+    let b = m.start(), g = 0;
+    for (;;) {
+      for (const e of b.ev) if (e.t === 'send') met.add(e.m);
+      if (m.over) break;
+      eyes.forEach((who, k) => {
+        const x = m.batchFor(b, who), side = who == null ? -1 : m.st.seats[who].side;
+        StMatch.reveal(packs[k], JSON.parse(JSON.stringify(x.fresh)));
+        /* 顔ぶれ（roster）には全員の名前があって当たり前。それ以外の所に出てきたら、来とることがばれる */
+        const text = JSON.stringify([x.ev, x.fresh, x.think, { ...x.view, seats: 0 }, { ...packs[k], seats: 0 }]);
+        m.defs.forEach((d, id) => {
+          if (m.st.mons[id].side === side) return;
+          if (met.has(id)) { came++; ok(packs[k].mons[id].name === d.name && !packs[k].mons[id].anon && x.view.mons[id].name === d.name, fmt + '：出てきたのに名前が分からんまま', d.name); ok(JSON.stringify(packs[k].mons[id].look) === JSON.stringify(d.look), fmt + '：出てきたのに絵が無い', d.name); }
+          else { hid++; ok(!text.includes(d.name), fmt + '：まだ出とらん子の名前がもれとる', d.name + ' 目' + who); ok(x.view.mons[id].cost === 0 && !x.view.mons[id].types.length && x.view.mons[id].moves.length === P.MOVES_MAX, fmt + '：コストやタイプや技の数で見分けがつく', x.view.mons[id]); }
+        });
+      });
+      if (++g > 90) { ok(false, fmt + '：終わらん'); break; }
+      b = m.step();
+    }
+    const rep = JSON.parse(JSON.stringify(m.replay())), q = new StMatch(rep); q.start(); for (const x of rep.log) q.feed(x);
+    ok(q.st.winner === m.st.winner && q.turn === m.turn, fmt + '：選出のある試合も、リプレイで同じ試合になる');
+  }
+  return '出た子 ' + came + '・伏せたまま ' + hid;
+});
+
 /* ---------- 4. CPUはのぞき見せん ---------- */
 part('CPUも、見えんものは見とらん', () => {
   let n = 0;
@@ -209,6 +249,17 @@ part('CPUも、見えんものは見とらん', () => {
     ok(pick(sides) === pick(other), fmt + ' 段' + level + '：相手の中身を変えたら、手が変わった（のぞいとる）'); n++;
   }
   return n + '組';
+});
+part('見せ合いの選び方は、うまいほど勝つ', () => {
+  const F = C.FORMATS.single, N = 160; let w = 0;
+  for (let g = 0; g < N; g++) {
+    const r = new RNG(4000 + g), T = [0, 1].map(() => { const t = [], p = pool.slice(); while (t.length < F.maxMons) t.push({ ...p.splice(r.int(0, p.length - 1), 1)[0], style: STYLE[r.int(0, STYLE.length - 1)] }); return t; }), me = g & 1;
+    const o = S.StAI.roster({ mine: T[me], foes: T[1 - me].map(d => ({ name: d.name, types: d.types, cost: d.cost })), n: F.mons, slots: 1, level: 2, rng: new RNG(g + 7) }).order;
+    const m = new StMatch({ fmt: 'single', seed: g * 17 + 5, sides: T.map((t, s) => ({ name: '', seats: [{ name: 'P' + s, cpu: 1, mons: s === me ? o.map(i => t[i]) : t.slice(0, F.mons) }] })) });
+    m.start(); while (!m.over) m.step(); if (m.st.winner === me) w++;
+  }
+  ok(w / N > 0.55, '選んだ側が勝ち越す', Math.round(w / N * 100) + '%');
+  return '並べたとおりに出す相手に ' + Math.round(w / N * 100) + '%';
 });
 part('CPUの手はいつも通る', () => {
   for (const fmt of FMT) for (let i = 1; i <= 12; i++) {

@@ -31,6 +31,8 @@ function checkFresh(root) {
   };
   const src = Math.max(
     newest(path.join(root, 'src')),
+    newest(path.join(root, 'src', 'stadium')),        // スタジアムの部品と、客席の言葉も焼き込まれる
+    newest(path.join(root, 'data', 'comments')),
     newest(root, (f) => f === 'build.js')
   );
   const dev = newest(path.join(root, 'dist-dev'), (f) => f.endsWith('.html'));
@@ -106,6 +108,7 @@ try {
       ['技ラボ',     'shioumon_effect_lab.html'],
       ['戦闘',       'shioumon_field_test.html'],
       ['クリエーター', 'shioumon_creator.html'],
+      ['スタジアム',  'shioumon_stadium.html'],
     ]) {
       const pg = await b.newPage({ viewport: { width: 420, height: 900 } });
       const errs = [];

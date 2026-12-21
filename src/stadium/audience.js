@@ -44,7 +44,8 @@ const StAudience = (() => {
   /* ---------- 言葉に埋める名札 ---------- */
   const list = a => (Array.isArray(a) ? a : []);
   const plain = s => String(s == null ? '' : s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim();
-  const short = s => { const t = plain(s); return Array.from(t).length <= NAME_MAX ? t : ''; };
+  /* まだ出てきとらん子は「？？？」で渡ってくる。名前が要る言葉は飛ばす（「？？？いけー！」とは打たん） */
+  const short = s => { const t = plain(s); return Array.from(t).length <= NAME_MAX && !/^？+$/.test(t) ? t : ''; };
   /* 名前を決めとらん人を「あなたがんばれ」と呼ばん */
   const person = s => (/^(あなた|きみ|じぶん|自分|相手|あいて|プレイヤー|ゲスト|名無し|ななし|挑戦者|player|guest|cpu|p?\d+$)/i.test(plain(s)) ? '' : short(s));
   const color = i => { const S = SIDE[i]; return !S ? '' : S.jp === '黄' ? '黄色' : S.jp; };     // 「黄がんばれ」とは打たん

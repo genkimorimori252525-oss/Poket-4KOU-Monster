@@ -84,6 +84,7 @@ const StUIBattle = (() => {
 
     /* ---------- 舞台・弾幕 ---------- */
     function start() {
+      for (const p of P.seats) for (const d of p.roster || []) StDex.images(d);       // 見せ合いの顔ぶれは先に読んでおく。出てくる瞬間に読み始めたら、絵が間に合わん
       stage = new StStage(cv);
       stage.pov = mySides.length ? mySides[0] : 0;
       stage.speed = opt.speed; stage.shake = opt.shake;
@@ -91,7 +92,7 @@ const StUIBattle = (() => {
       if (info.audience) seatAudience();
       fit();
       stage.on('ev', onEv);
-      offs = [S.on('batch', b => { queue.push(b); if (playing && queue.length > 1) stage.skip(); pump(); }), S.on('wait', onWait), S.on('over', o => { replay = o && o.replay; finish(); }),
+      offs = [S.on('batch', b => { for (const x of b.fresh || []) if (x.i < 0) for (const k of [...faces.keys()]) if (k.startsWith(x.m + ':')) faces.delete(k); queue.push(b); if (playing && queue.length > 1) stage.skip(); pump(); }), S.on('wait', onWait), S.on('over', o => { replay = o && o.replay; finish(); }),
         S.on('say', onSay), S.on('cheer', onCheer), S.on('people', onPeople), S.on('bets', b => { bets = b; if (!player) openBoard(); }),
         S.on('err', e => toast(e && e.msg || '通信がうまくいきませんでした', 'bad')), S.on('close', e => { if (!dead) closed(e); })];
       stage.say('よみこみ中…');
@@ -450,15 +451,19 @@ const StUIBattle = (() => {
     }
     /* 手の内。味方は全部、相手は**ここまでに使った技だけ**が残っていく（メモを取る代わり）。考えるのは人 */
     const now = () => (cmd ? cmd.v : view);
+    /* 見せ合いの顔ぶれから、もう出てきた子を引いた残り。この中の誰かが控えにおる */
+    const maybe = i => { const p = P.seats[i], L = (p.roster || []).slice(); for (const id of p.mons) { const d = P.mons[id], k = d.anon ? -1 : L.findIndex(r => r.name === d.name); if (k >= 0) L.splice(k, 1); } return L; };
     function hands() {
       const v = now();
-      return el('div.bt-hands', null, P.sides.map(s => v.mons.filter(m => m.side === s.id && !m.dead).sort((x, y) => (y.slot >= 0) - (x.slot >= 0)).map(m => {
+      const shut = p => { const n = p.mons.filter(i => v.mons[i].anon); return n.length ? el('button.hd.tap', { type: 'button', style: { '--c': StKit.sideCol(p.side) }, on: { click: () => { ui('ui_drawer'); detail(n[0]); } } }, face(n[0], 34),
+        el('span.grow', null, el('span.cut', null, 'まだ出ていない子', el('span.dim.small', null, '　あと' + n.length + '体')), el('span.hd-q', null, maybe(p.id).map(d => icon(d, 26))))) : null; };
+      return el('div.bt-hands', null, P.sides.map(s => [v.mons.filter(m => m.side === s.id && !m.dead && !m.anon).sort((x, y) => (y.slot >= 0) - (x.slot >= 0)).map(m => {
         const un = m.moves.filter(x => x.hid).length;
         return el('button.hd.tap', { type: 'button', cls: m.slot >= 0 ? 'on' : '', style: { '--c': StKit.sideCol(s.id) }, on: { click: () => { ui('ui_drawer'); detail(m.id); } } },
           face(m.id, 34), el('span.grow', null, el('span.cut', null, m.name, el('span.dim.small', null, '　' + (m.hid ? '残り約' + m.hp + '%' : 'HP ' + m.hp + '/' + m.maxHp))),
             el('span.hd-m', null, m.moves.map((x, i) => (x.hid ? null : el('span.cut', { cls: m.cd[i] ? 'cd' : '' }, StKit.rangeChip(StKit.catOf(x), { off: !!m.cd[i] }), x.name, m.cd[i] ? el('b.num', null, ' ' + m.cd[i]) : null))),
               un ? el('span.dim', null, un === m.moves.length ? '技はまだ分からない' : 'ほかに' + un + 'つ') : null)));
-      })));
+      }), P.seats.filter(p => p.side === s.id).map(shut)]));
     }
     const men = () => el('div.col', { style: { gap: '2px' } }, talk.slice().reverse().map(c => el('div.small', null, el('span', { style: { color: 'var(--cool)' } }, (c.name || '') + ' '), el('span', null, c.text))), talk.length ? null : el('div.small.dim', null, 'まだコメントがありません'));
 
@@ -488,6 +493,7 @@ const StUIBattle = (() => {
 
     function detail(id) {
       const v = now(), m = v.mons[id], def = (cmd ? cmd.p : P).mons[id];
+      if (m.anon) { sheet({ title: 'まだ出ていない子', body: StKit.monInfo(def, { maybe: maybe(m.seat) }) }); return; }
       sheet({ title: m.name, body: StKit.monInfo(def, { buffs: m.buffs, extra: el('div.col', { style: { gap: '4px' } }, hpBar(m), el('div.row.small', { style: { gap: '6px' } }, m.st ? StKit.statusChip(m.st.k) : null, m.trap ? el('span.chip.line', null, '交代できない') : null,
           m.hid ? Object.keys(m.buffs).map(k => el('span.chip.line', null, StCfg.STAT_JP[k] + (m.buffs[k].d > 0 ? '↑' : '↓'))) : el('span.dim', null, '号令は' + StText.heed(StEngine.obedience(v, id))[1]))),
         move: (mv, i) => el('div.box.line', { style: { padding: '8px 10px', opacity: m.cd[i] ? 0.6 : 1 } }, StKit.moveInfo(mv, { extra: m.cd[i] ? el('span.chip.line', null, 'あと' + m.cd[i]) : null })) }) });
@@ -679,6 +685,7 @@ const StUIBattle = (() => {
     .th-p{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:0 8px;color:var(--dim);}.th-p.win{color:var(--text);}.th-p.win .th-n::before{content:"▶";color:var(--gold);}.th-t{grid-column:1/3;font-size:11px;line-height:1.4;opacity:.8;}
     .kR{text-decoration:underline dotted;}.kP{font-style:italic;}
     .bt-hands{display:grid;gap:5px;}.hd{display:flex;align-items:flex-start;gap:8px;width:100%;padding:4px 6px;border:0;border-left:4px solid var(--c);background:transparent;color:var(--text);text-align:left;cursor:pointer;opacity:.72;}.hd.on{background:#16204a;opacity:1;}
+    .hd-q{display:flex;flex-wrap:wrap;gap:3px;margin-top:2px;opacity:.75;}
     .hd-m{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-size:12px;}.hd-m .chip.rng{width:18px;min-width:18px;height:18px;font-size:11px;margin-right:4px;}.hd-m .cd{color:#7180ac;}.hd-m b{font-weight:400;color:var(--gold);}
     .bt-chat{grid-area:chat;display:flex;align-items:center;gap:4px;padding:5px 5px calc(5px + var(--safe-b));background:#0a1126;box-shadow:inset 0 3px 0 #02040c;}
     .bt-chat .btn{min-height:42px;}.pal{display:block;width:20px;height:20px;box-shadow:0 0 0 2px #02040c;}

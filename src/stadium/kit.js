@@ -136,6 +136,12 @@ const StKit = (() => {
     const R = Math.min(3, Math.max(1, Math.round(typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))), c = mkCv(size * R, size * R);
     c.style.width = c.style.height = size + 'px'; c.className = 'mon smooth'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', def ? def.name : 'なし');
     if (!def) return c;
+    if (def.anon) {                                        // だれか分からん子。見せ合いの時に隠れとる札のつもり
+      const g = c.getContext('2d'), s = c.width;
+      g.fillStyle = '#0a1024'; g.fillRect(0, 0, s, s); g.strokeStyle = '#33457a'; g.lineWidth = Math.max(1, Math.round(s / 24)); g.strokeRect(g.lineWidth / 2, g.lineWidth / 2, s - g.lineWidth, s - g.lineWidth);
+      g.fillStyle = '#9dadd8'; g.font = Math.round(s * 0.62) + 'px "DotGothic16","MS Gothic",monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('？', s / 2, s * 0.53);
+      return c;
+    }
     c.dataset.wait = '1';                                  // まだ描けとらん印（写しを取る側が、白紙を写さんように見る）
     StDex.images(def).then(im => {
       const p = im[o.pose || 'normal'] || im.normal, w = p.naturalWidth || p.width, h = p.naturalHeight || p.height, g = c.getContext('2d');
@@ -199,6 +205,9 @@ const StKit = (() => {
      o.move(m,i) を渡すと技の段を差し替えられる / o.extra は名前の下に足す行 / o.buffs は能力変化 */
   function monInfo(def, o) {
     o = o || {};
+    /* まだ出てきとらん、選出の子。分かるのは「見せ合いのうちの、残りの誰か」だけ */
+    if (def.anon) return el('div.col', null, el('div.row', { style: { flexWrap: 'nowrap', alignItems: 'flex-start' } }, icon(def, 72), el('p.grow', null, 'まだ出てきていません。だれなのかは、場に出るまで分かりません')),
+      o.maybe && o.maybe.length ? el('div', null, el('div.small.dim', { style: { marginBottom: '6px' } }, '見せ合いで見た子のうち、このなかのだれかです'), el('div.row', { style: { gap: '6px 12px' } }, o.maybe.map(d => el('span.row', { style: { gap: '6px', flexWrap: 'nowrap' } }, icon(d, 40), el('span.cut', null, d.name))))) : null);
     return el('div.col.moninfo', null,
       el('div.row', { style: { flexWrap: 'nowrap', alignItems: 'flex-start' } }, icon(def, 96),
         el('div.col.grow', { style: { gap: '4px' } }, el('div.big.cut', null, def.name), el('div.row', { style: { gap: '6px' } }, typeChips(def.types)),

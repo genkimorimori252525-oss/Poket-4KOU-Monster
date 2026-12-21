@@ -83,9 +83,9 @@ class StMatch {
   }
   /* 1回ぶん解決して、席ごとの見立てと「初めて使われた技」を控える */
   run(go, think, again) {
-    const st = this.st, seen = st.mons.map(m => m.seen.slice()), eyes = again ? [] : st.seats.map(p => StEngine.viewFor(st, p.id));
+    const st = this.st, seen = st.mons.map(m => m.seen.slice()), met = st.mons.map((m, id) => !StEngine.anon(st, id)), eyes = again ? [] : st.seats.map(p => StEngine.viewFor(st, p.id));
     const ev = go(), fresh = [];
-    st.mons.forEach((m, id) => m.seen.forEach((x, i) => { if (x && !seen[id][i]) fresh.push([id, i]); }));
+    st.mons.forEach((m, id) => { if (!met[id] && !StEngine.anon(st, id)) fresh.push([id, -1]); m.seen.forEach((x, i) => { if (x && !seen[id][i]) fresh.push([id, i]); }); });   // -1＝「だれやったか」そのもの
     eyes.forEach((v, s) => StAI.learn(this.memo[s], v, StEngine.eventsFor(st, ev, s), StEngine.viewFor(st, s)));
     return { n: ++this.n, ev, think: think || null, fresh };
   }
@@ -122,30 +122,54 @@ class StMatch {
   dark(who, id) { const m = this.st.mons[id]; return who !== 'all' && !(who != null && this.st.seats[who] && this.st.seats[who].side === m.side); }
   view(who) { return StEngine.viewFor(this.st, who); }
 
-  /* 試合の持ち物。相手の子は、名前・タイプ・見た目・コストと、もう使った技だけ */
+  /* 相手の1体について、いま言うてよいこと。名前・タイプ・見た目・コストと、もう使った技だけ。
+     見せ合いから選んで出してきた子は、出てくるまで誰かも言わん */
+  face(id) {
+    const d = this.defs[id];
+    if (StEngine.anon(this.st, id)) return { hid: true, anon: true, uid: 'anon' + id, name: StEngine.UNKNOWN, types: [], cost: 0, look: {}, moves: Array.from({ length: StParty.MOVES_MAX }, () => ({ hid: true })) };
+    return { hid: true, uid: d.uid, name: d.name, types: d.types, cost: d.cost, src: d.src, look: d.look, moves: d.moves.map((m, i) => (this.st.mons[id].seen[i] ? m : { hid: true })) };
+  }
+  /* その子は、見せ合いの何番目の顔やったか。絵はその時に渡してあるけん、出てきた時は番号だけ言えば足りる（無ければ -1） */
+  at(id) {
+    const d = this.defs[id], p = this.st.seats[this.st.mons[id].seat], R = p.roster && this.setup.flatMap(s => s.seats)[p.id].roster;
+    return R ? R.findIndex(r => r === d || (r.look && r.look === d.look)) : -1;
+  }
+  who(id) { const at = this.at(id), f = this.face(id); return at < 0 ? f : { ...f, look: undefined, at }; }
+  /* 試合の持ち物。roster は見せ合いの顔ぶれ（絵つき。中に入っとる情報は、見せ合いで見えたものだけ） */
   pack(who) {
-    const st = this.st;
+    const st = this.st, setup = this.setup.flatMap(s => s.seats);
     return {
       fmt: this.fmt, rule: st.rule,
       sides: st.sides.map(s => ({ id: s.id, name: s.name })),
-      seats: st.seats.map((p, i) => ({ id: p.id, side: p.side, name: p.name, cpu: this.cpu[i], mons: p.mons.slice(), slots: p.slots.slice() })),
-      mons: this.defs.map((d, id) => (!this.dark(who, id) ? d
-        : { hid: true, uid: d.uid, name: d.name, types: d.types, cost: d.cost, src: d.src, look: d.look, moves: d.moves.map((m, i) => (st.mons[id].seen[i] ? m : { hid: true })) }))
+      seats: st.seats.map((p, i) => ({ id: p.id, side: p.side, name: p.name, cpu: this.cpu[i], mons: p.mons.slice(), slots: p.slots.slice(),
+        roster: p.roster ? setup[i].roster.map(d => ({ hid: true, uid: d.uid, name: d.name, types: d.types, cost: d.cost, src: d.src, look: d.look, moves: [] })) : null })),
+      mons: this.defs.map((d, id) => (this.dark(who, id) ? this.face(id) : d))
     };
   }
   /* 画面へ渡す1回ぶん。fresh＝相手が初めて使った技の中身（絵を描くのに要る）。受けとった側は reveal() で持ち物へ書き足す */
   batchFor(b, who) {
-    const fresh = (b.fresh || []).filter(([id]) => this.dark(who, id)).map(([m, i]) => ({ m, i, def: this.defs[m].moves[i] }));
+    const fresh = (b.fresh || []).filter(([id]) => this.dark(who, id)).map(([m, i]) => ({ m, i, def: i < 0 ? this.who(m) : this.defs[m].moves[i] }));
     return { n: b.n, ev: StEngine.eventsFor(this.st, b.ev, who), view: this.view(who), think: this.thinkFor(b.think, who), fresh };
   }
-  static reveal(pack, fresh) { for (const x of fresh || []) { const d = pack.mons[x.m]; if (d && d.hid && d.moves[x.i]) d.moves[x.i] = x.def; } }
+  static reveal(pack, fresh) {
+    for (const x of fresh || []) {
+      const d = pack.mons[x.m];
+      if (!d || !d.hid) continue;
+      if (x.i < 0) {
+        /* 箱はそのまま、中身だけ入れ替える（画面が掴んどる物を差し替えたら、古いほうを描き続ける） */
+        const seat = pack.seats.find(p => p.mons.includes(x.m)), r = x.def.at >= 0 && seat.roster && seat.roster[x.def.at];
+        delete d.anon; Object.assign(d, x.def, { look: r ? r.look : x.def.look || {}, moves: x.def.moves.slice() }); delete d.at;
+      }
+      else if (d.moves[x.i]) d.moves[x.i] = x.def;
+    }
+  }
 
-  /* CPUの考え。遊んどる最中は、まだ見とらん技の名前だけ伏せる（終わったらリプレイで全部見られる） */
+  /* CPUの考え。遊んどる最中は、まだ見とらん技と、まだ出てきとらん子の名前だけ伏せる（終わったらリプレイで全部見られる） */
   thinkFor(think, who) {
     if (!think || who === 'all') return think || null;
     const o = {};
     for (const s in think) o[s] = think[s].map(t => (t.m < 0 || !this.dark(who, t.m) ? t
-      : { ...t, picks: t.picks.map(p => (p.i >= 0 && !this.st.mons[t.m].seen[p.i] ? { ...p, label: '？？？', icon: '' } : p)) }));
+      : { ...t, picks: t.picks.map(p => (p.i >= 0 && !this.st.mons[t.m].seen[p.i] ? { ...p, label: '？？？', icon: '' } : p.to >= 0 && StEngine.anon(this.st, p.to) ? { ...p, label: p.label.replace(this.defs[p.to].name, '？？？') } : p)) }));
     return o;
   }
   replay() { return { v: 1, fmt: this.fmt, seed: this.seed, rule: this.rule, sides: this.setup, log: this.log }; }

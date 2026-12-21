@@ -8,6 +8,7 @@
     "serve": "node tools/serve.js",
     "dev": "node build.js --dev && bun devshell/launch.js",
     "dev:serve": "bun devshell/server.js",
+    "arena": "node server/arena.js",
     "dev:icon": "powershell -NoProfile -ExecutionPolicy Bypass -File devshell/install-shortcut.ps1",
     "verify": "node devshell/verify-report.js",
     "verify:raw": "node tools/verify_audio.js && node tools/verify_ui.js && node tools/verify_creator.js && node tools/verify_resolve.js",
@@ -36,7 +37,9 @@
     "verify:butt": "node tools/verify_butt_animation.js",
     "verify:power": "node tools/verify_power_scale.js",
     "verify:rebuilt": "node tools/verify_rebuilt_moves.js",
-    "verify:support": "node tools/verify_support.js"
+    "verify:support": "node tools/verify_support.js",
+    "verify:stadium": "node tools/verify_stadium_engine.js && node tools/verify_stadium_crowd.js && node tools/verify_stadium_net.js && node tools/verify_stadium_ui.js",
+    "comments": "node tools/gen_comments.js"
   },
   "devDependencies": {
     "playwright": "^1.62.1"

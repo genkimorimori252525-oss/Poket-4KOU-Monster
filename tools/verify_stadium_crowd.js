@@ -11,7 +11,7 @@
    見るもの:
    1. 言葉の点検（書式・長さ・流せない言葉・水増し）と、1万件あるか
    2. 言うたことが本当か（連続KO・仇うち・残り1体・先に動いた・はじめて見せた技…）
-   3. まだ起きとらんことを先に言わんか、隠れとる技の名前を口走らんか
+   3. まだ起きとらんことを先に言わんか、隠れとる技や、まだ出てきとらん子の名前を口走らんか
    4. 埋め忘れ（{m} など）が流れんか、同じ言葉が続かんか、場面ならではの言葉が主役か
    ============================================================ */
 'use strict';
@@ -78,6 +78,7 @@ A._say = function (K, n, ctx, o) { if (ear && n > 0) for (const x of Array.isArr
 const F = C.FORMATS[ONE], N = +MANY || PLAN[ONE] || 20;
 const pool = readMonsters(ROOT).map(m => P.fromMaker(m, {})).concat(S.StRental.LIST.map(r => P.fromRental(r)));
 const flown = [], fromAny = new Set(Object.keys(S.ST_COMMENTS).filter(k => k.startsWith('any.')).flatMap(k => S.ST_COMMENTS[k].split('\n')));
+const WHAT = Object.values(S.ST_COMMENTS).flatMap(t => t.split('\n')).filter(t => t.includes('？？？'));       // もともと「え？？？」と打っとる言葉
 let used = new Set(), turns = 0;
 
 for (let g = 0; g < N; g++) {
@@ -88,7 +89,9 @@ for (let g = 0; g < N; g++) {
     for (let q = 0; q < F.seatsPerSide; q++) {
       const mons = [];
       while (mons.length < F.mons) { const d = left.splice(r.int(0, left.length - 1), 1)[0]; no++; mons.push({ ...d, style: C.STYLES[r.int(0, C.STYLES.length - 1)].k, moves: d.moves.map((v, i) => ({ ...v, name: v.name.slice(0, 6) + '㊙' + no + 'の' + i })) }); }
-      seats.push({ name: 'たろう' + s + q, cpu: g % 2, mons });
+      /* 半分の試合は「見せ合いから選んで出してきた」ことにする。顔ぶれには、来とらん子も混ぜとく */
+      const roster = g % 2 ? mons.concat(pool.slice(g % 7, g % 7 + 2)).reverse() : undefined;
+      seats.push({ name: 'たろう' + s + q, cpu: g % 2, mons, roster });
     }
     sides.push({ name: '', seats });
   }
@@ -96,7 +99,7 @@ for (let g = 0; g < N; g++) {
   au.volume = 1;
   au.setup({ kind: me == null ? 'watch' : ['free', 'trial', 'king'][g % 3], level: g % 4, me: me == null ? [] : [me], hour: (g * 5) % 24, dow: g % 7, streak: g % 4, first: g % 5 === 0, scenery: ['sea', 'night', 'volcano'][g % 3] });
   const H = { ko: {}, by: {}, used: {}, came: {}, dead: 0 };
-  const hear = list => { for (const x of list) { flown.push(x.c.text); chk('埋め忘れ・変な字が流れん', !/[{}~]|undefined|null|NaN|\[object/.test(x.c.text) && x.c.text.trim() !== '', x.c.text); for (const q of m.st.mons) if (me == null || q.side !== m.st.seats[me].side) q.moves.forEach((v, i) => { if (!m.st.mons[q.id].seen[i] && x.c.text.includes(v.name)) chk('まだ見せとらん技の名前を言わん', false, x.c.text); }); } chk('まだ見せとらん技の名前を言わん', true); };
+  const hear = list => { for (const x of list) { flown.push(x.c.text); chk('まだ出とらん子の名前を口走らん・「？？？」と呼ばん', !(x.c.text.includes(S.StEngine.UNKNOWN) && !WHAT.some(w => w.includes(x.c.text) || x.c.text.includes(w))) && !m.st.mons.some(q => (me == null || q.side !== m.st.seats[me].side) && S.StEngine.anon(m.st, q.id) && x.c.text.includes(q.name)), x.c.text); chk('埋め忘れ・変な字が流れん', !/[{}~]|undefined|null|NaN|\[object/.test(x.c.text) && x.c.text.trim() !== '', x.c.text); for (const q of m.st.mons) if (me == null || q.side !== m.st.seats[me].side) q.moves.forEach((v, i) => { if (!m.st.mons[q.id].seen[i] && x.c.text.includes(v.name)) chk('まだ見せとらん技の名前を言わん', false, x.c.text); }); } chk('まだ見せとらん技の名前を言わん', true); };
 
   let b = m.start();
   for (;;) {

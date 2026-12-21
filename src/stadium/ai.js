@@ -63,16 +63,29 @@ const StAI = (() => {
     });
   }
   const SPARE = () => ({ dealt: 0, taken: 0, ko: 0, dodge: 0, clash: 0, read: 0, turns: 0 });
+  const common = cost => { const up = clamp(cost / MID_COST, 0.7, 1.35), s = {}; for (const k in MEAN) s[k] = clamp(Math.round(MEAN[k] * up), 5, 95); return s; };   // コストなりの、ふつうの能力
+  /* まだ出てきとらん子が誰かは、見せ合いの顔ぶれから「もう見た子」を引いた残りのどれか。くじで当てはめる。
+     → 当てはめた子（呼ぶ側が能力を決め直す） */
+  function guise(st, rng) {
+    const out = [];
+    for (const p of st.seats) {
+      if (!p.roster) continue;
+      const left = p.roster.slice(), hid = [];
+      for (const id of p.mons) { const m = st.mons[id], i = m.anon ? -1 : left.findIndex(c => c.name === m.name); if (m.anon) hid.push(m); else if (i >= 0) left.splice(i, 1); }
+      for (const m of hid) { const c = left.splice(Math.floor(rng.next() * left.length), 1)[0]; if (c) { m.types = c.types; m.cost = c.cost; out.push(m); } }
+    }
+    return out;
+  }
   /* 写しを、最後まで考えられる形に仕立てる。本物の乱数も渡されとらんけん、仮の種を入れる */
   function imagine(view, rng, K) {
     const st = clone(view);
     st.seed = 1; st.rng = Math.floor(rng.next() * 4294967295) | 0 || 1;
+    guise(st, rng);
     for (const m of st.mons) {
       if (!m.tally) m.tally = SPARE();
       if (!m.hid) continue;
-      const up = clamp(m.cost / MID_COST, 0.7, 1.35), k = K && K[m.id];
-      m.stats = {}; m.per = { aggr: 50, caut: 50, loyal: 50, self: 50 };
-      for (const s in MEAN) m.stats[s] = clamp(Math.round(MEAN[s] * up), 5, 95);
+      const k = K && K[m.id];
+      m.stats = common(m.cost); m.per = { aggr: 50, caut: 50, loyal: 50, self: 50 };
       if (k) {
         /* 素早さは「これより速い」「これより遅い」の間。片側しか分からんなら、そっち寄りに置く */
         const { lo, hi } = k, g = m.stats.spd;
@@ -97,6 +110,7 @@ const StAI = (() => {
   function dream(st0, K, rng) {
     if (!bag) bag = StParty.pool(null).map(x => E.compile(x.move));
     const s = E.fork(st0);
+    for (const m of guise(s, rng)) m.stats = common(m.cost);
     for (const m of s.mons) {
       if (!m.hid || m.dead) continue;
       const k = K && K[m.id], r = m.hp / m.maxHp, b = m.stats, z = m.stats = { ...b };
@@ -543,7 +557,7 @@ const StAI = (() => {
       const picks = list.map(o => {
         const x = sum.get(o) || { p: 0, odds: 0, extra: [] };
         const terms = o.terms.concat(x.extra);
-        return { i: o.act.a === 'move' ? o.act.i : -1, odds: x.odds > 0 ? +x.odds.toFixed(3) : null, label: o.label, icon: o.act.a === 'move' ? RANGE_ICON[catOf(m.moves[o.act.i])] : '', score: +o.score.toFixed(1), p: +x.p.toFixed(3), terms, win: o === win };
+        return { i: o.act.a === 'move' ? o.act.i : -1, to: o.act.a === 'switch' ? o.act.m : -1, odds: x.odds > 0 ? +x.odds.toFixed(3) : null, label: o.label, icon: o.act.a === 'move' ? RANGE_ICON[catOf(m.moves[o.act.i])] : '', score: +o.score.toFixed(1), p: +x.p.toFixed(3), terms, win: o === win };
       }).sort((a, b) => (b.win - a.win) || b.p - a.p || b.score - a.score).slice(0, 6);
       const s = r.shout && r.shout.m === m.id ? '号令「' + StCfg.SHOUT[r.shout.k].label + '」：' + r.shout.why : '';
       return { m: m.id, name: m.name, picks, note: [s, k ? '' : seen].filter(Boolean).join('　') };
@@ -571,7 +585,7 @@ const StAI = (() => {
       if (!list.length) continue;
       const p = softmax(list, Math.max(2, L.temp), rng);
       gone[p.id] = 1; slots[s.slot] = { a: 'switch', m: p.id };
-      think.push({ m: p.id, name: st.mons[p.id].name, note: '次に出す子をえらんだ', picks: list.map(x => ({ i: -1, label: x.label, icon: '', score: +x.score.toFixed(1), p: +(x.p || 0).toFixed(3), terms: x.terms, win: x === p })) });
+      think.push({ m: p.id, name: st.mons[p.id].name, note: '次に出す子をえらんだ', picks: list.map(x => ({ i: -1, to: x.id, label: x.label, icon: '', score: +x.score.toFixed(1), p: +(x.p || 0).toFixed(3), terms: x.terms, win: x === p })) });
     }
     return { cmd: { slots, shout: null }, think };
   }

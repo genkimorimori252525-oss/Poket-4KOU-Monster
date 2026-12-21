@@ -16,8 +16,8 @@ const StUIPick = (() => {
   function card(def, o) {
     const kinds = def.hid ? null : ['melee', 'remote', 'ranged', 'support'].filter(r => def.moves.some(m => catOf(m) === r));
     const b = el(o.tap ? 'button.pk-card.tap' : 'div.pk-card', { type: o.tap ? 'button' : null, cls: o.tap ? 'mine' : '' },
-      el('i.pk-no'), icon(def, 96), el('span.pk-name.cut', null, def.name), el('span.pk-types', null, typeChips(def.types)),
-      kinds ? el('span.pk-kinds', null, def.style ? el('span.chip', { style: { '--c': '#c8641a' } }, StParty.styleOf(def.style).label) : null, kinds.map(r => rangeChip(r))) : el('span.pk-cost', null, 'コスト ' + def.cost));
+      el('i.pk-no'), kinds ? (def.style ? el('span.pk-tag.style', null, StParty.styleOf(def.style).label) : null) : el('span.pk-tag', { title: 'コスト', 'aria-label': 'コスト' + def.cost }, '◆' + def.cost),
+      icon(def, 128), el('span.pk-name.cut', null, def.name), el('span.pk-types', null, typeChips(def.types)), kinds ? el('span.pk-kinds', null, kinds.map(r => rangeChip(r))) : null);
     if (o.tap) b.addEventListener('click', () => o.tap(b));
     return b;
   }
@@ -34,16 +34,16 @@ const StUIPick = (() => {
     const group = (g, i) => {
       const st = states[i] = el('span.pk-state.small', null, g.state || '');
       return el('section.pk-side', { cls: g.mate ? 'mate' : '', style: { '--s': sideCol(g.side) } },
-        el('div.pk-head', null, el('b.cut', null, g.name), g.mate ? el('span.chip', { style: { '--c': '#2f9a4a' } }, 'みかた') : null, st, el('span.small.dim.nowrap', null, g.mons.length > o.n ? g.mons.length + '体から' + o.n + '体' : '')),
+        el('div.pk-head', null, el('b.cut', null, g.name), g.mate ? el('span.chip', { style: { '--c': '#2f9a4a' } }, 'みかた') : null, st, el('span.small.dim.nowrap', null, g.mons.length > o.n ? g.mons.length + '体から' + o.n + '体' : ''), el('span.grow'), el('span.small.pk-cost.nowrap', { hidden: i > 0 }, '◆コスト')),
         g.say ? el('p.pk-say.paper.box', null, '「' + g.say + '」') : null,
         el('div.pk-grid', { cls: 'c' + Math.min(6, g.mons.length) }, g.mons.map(d => card(d, {}))));
     };
 
-    const lead = () => (o.slots > 1 ? '1・2番目が最初に出ます' : '1番目が最初に出ます');
+    const lead = () => (o.slots > 1 ? '1と2が先発' : '1が先発');
     function draw() {
       cards.forEach((c, i) => { const k = picks.indexOf(i); c.classList.toggle('on', k >= 0); c.classList.toggle('lead', k >= 0 && k < o.slots); c.firstChild.textContent = k >= 0 ? k + 1 : ''; c.setAttribute('aria-pressed', String(k >= 0)); c.classList.toggle('off', picks.length >= n && k < 0); });
       const all = picks.length === n;
-      hint.textContent = locked ? '' : !picks.length ? 'だれを出すか、出したい順にタップ（' + lead() + '）' : all ? '押し直すと外れます。' + lead() : 'あと' + (n - picks.length) + '体えらんでください';
+      hint.textContent = locked ? '' : !picks.length ? '出したい順にタップ（' + lead() + '）' : all ? '押し直すと外れます（' + lead() + '）' : 'あと' + (n - picks.length) + '体えらんでください';
       if (locked) return;
       fill(foot, picks.length ? btn('えらび直す', () => { picks.length = 0; draw(); }, { cls: 'ghost' }) : null,
         picks.length ? btn(all ? 'これで行く！' : 'あと' + (n - picks.length) + '体', () => send(picks.slice()), { cls: 'main big grow', disabled: !all, snd: 'ui_order' })
@@ -68,7 +68,7 @@ const StUIPick = (() => {
     /* 自分の子の技と能力。覚えきれん人のために、ここから見られる */
     function peek() { sheet({ title: 'チームの中身', body: el('div.col', { style: { gap: '18px' } }, M.mons.map(d => monInfo(d))) }); }
 
-    const box = el('div.pk', { cls: (M ? '' : 'watch ') + 'g' + o.others.length }, el('div.pk-body', null, el('div.pk-foes', null, o.others.map(group)), el('div.pk-vs', { 'aria-hidden': 'true' }, el('span', null, 'VS')), mine),
+    const box = el('div.pk', { cls: (M ? '' : 'watch ') + 'g' + o.others.length }, el('div.pk-main', null, el('div.pk-body', null, el('div.pk-foes', null, o.others.map(group)), el('div.pk-vs', { 'aria-hidden': 'true' }, el('span', null, 'VS')), mine)),
       M ? el('div.pk-bar', null, clock, hint, foot) : null);
     if (M) draw();
 
@@ -94,12 +94,15 @@ const StUIPick = (() => {
   function pick(box, a) {
     const dcv = el('canvas.pk-dm', { 'aria-hidden': 'true' }), top = el('div.bar', null, btn('←', () => (a.back ? a.back() : StApp.back()), { cls: 'icon ghost', aria: 'もどる' }), el('h1.cut', null, a.title || '見せ合い'), el('span.grow'), el('span.small.dim.cut', null, a.sub || ''));
     const B = board({ ...a, ok: order => { if (au) crowd(au.lineup('go', { foes: names, mine: own })); wait = au ? 0.5 : 0; go = () => a.ok(order); return true; } });
-    put(box, top, B.el, dcv);
+    B.el.firstChild.append(dcv);                         // ボタンの上には流さん
+    put(box, top, B.el);
     const O = StSave.d.opt, dm = O.dm ? new StDanmaku(dcv) : null, au = dm && O.npc && a.audience !== false ? new StAudience((a.seed || 1) ^ 0x5a17) : null;
     let wait = 0, go = null;
     const names = [].concat(...a.others.map(g => g.mons.map(d => d.name))), own = a.mine ? a.mine.mons.map(d => d.name) : [];
     const crowd = l => { for (const x of l) dm.push(x.c, x.after); };
-    if (dm) { dm.opacity = O.dmOpacity; dm.scale = O.dmScale; dm.npcMax = 14; }
+    /* 顔ぶれを読む画面やけん、字は小さめ・うすめに。弾幕の字はキャンバスの高さで決まるけん、縦長の画面では割り戻す */
+    const fit = () => { if (!dm) return; dm.resize(); dm.scale = O.dmScale * (innerWidth < 760 ? 24 : 30) / Math.max(15, dcv.clientHeight / 11.25); };
+    if (dm) { dm.opacity = O.dmOpacity * 0.7; dm.npcMax = 14; fit(); }
     if (au) { au.volume = 0.6; crowd(au.lineup('see', { foes: names, mine: own })); }
     return {
       tick(dt) {
@@ -108,25 +111,26 @@ const StUIPick = (() => {
         if (au && !go) crowd(au.lineup('think', { foes: names, mine: own }, dt));
         dm.update(dt); dm.draw();
       },
-      onResize() { if (dm) dm.resize(); }, onKey: e => B.key(e), onBack() { if (a.back) { a.back(); return true; } return false; }
+      onResize: fit, onKey: e => B.key(e), onBack() { if (a.back) { a.back(); return true; } return false; }
     };
   }
 
   css('pick', `
-    .pk{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;--ic:clamp(46px,9.4vh,84px);background:linear-gradient(#0e1838,#070b18);}
-    .pk-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;width:100%;max-width:1120px;margin:0 auto;}
+    .pk{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;background:linear-gradient(#0e1838,#070b18);}
+    .pk-main{position:relative;flex:1 1 auto;min-height:0;display:flex;}
+    .pk-body{flex:1 1 auto;min-width:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;max-width:1180px;margin:0 auto;--ic:clamp(44px,7.2vh,84px);}
     .pk-foes{display:flex;flex-direction:column;}
-    .pk-side{position:relative;padding:8px 10px 10px;background:linear-gradient(100deg,color-mix(in srgb,var(--s) 26%,transparent),transparent 70%);}
+    .pk-side{position:relative;padding:6px 8px 8px;background:linear-gradient(100deg,color-mix(in srgb,var(--s) 26%,transparent),transparent 70%);}
     .pk-side.own{background:linear-gradient(80deg,color-mix(in srgb,var(--s) 26%,transparent),transparent 70%);}
-    .pk-head{display:flex;align-items:center;gap:8px;min-height:30px;padding:0 2px 4px;}
+    .pk-head{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 3px 3px;}
     .pk-head b{font-weight:400;font-size:18px;color:color-mix(in srgb,var(--s) 72%,#fff);}
     .pk-head .btn{min-height:44px;margin-top:0;margin-bottom:0;}
     .pk-state{color:var(--gold);}
-    .pk-say{padding:4px 10px 5px;font-size:14px;margin:0 3px 8px;}
-    .pk-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:3px;}
+    .pk-say{padding:3px 10px 4px;font-size:14px;margin:0 3px 8px;}
+    .pk-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;padding:3px;}
     .pk-grid.c1,.pk-grid.c2{grid-template-columns:repeat(2,minmax(0,1fr));}
     .pk-grid.c4{grid-template-columns:repeat(4,minmax(0,1fr));}
-    .pk-card{--b:#02040c;position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;padding:4px 4px 6px;border:0;background:rgba(20,30,66,.82);color:var(--text);text-align:center;
+    .pk-card{--b:#02040c;position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;padding:3px 3px 6px;border:0;background:rgba(20,30,66,.82);color:var(--text);text-align:center;
       box-shadow:0 -3px 0 0 var(--b),0 3px 0 0 var(--b),-3px 0 0 0 var(--b),3px 0 0 0 var(--b),inset 0 2px 0 rgba(255,255,255,.08);}
     .pk-card.mine{cursor:pointer;transition:transform .08s;}
     .pk-card.mine:active{transform:translateY(2px);}
@@ -135,36 +139,38 @@ const StUIPick = (() => {
     .pk-card .mon{width:var(--ic)!important;height:var(--ic)!important;}
     .pk-name{max-width:100%;font-size:14px;line-height:1.3;}
     .pk-types,.pk-kinds{display:flex;justify-content:center;gap:3px;max-width:100%;min-height:18px;}
-    .pk-types .chip,.pk-kinds .chip:not(.rng){min-height:18px;padding:0 5px 1px;font-size:11px;}
-    .pk-kinds .chip.rng{width:18px;min-width:18px;height:18px;font-size:12px;}
-    .pk-cost{font-size:12px;line-height:18px;color:var(--dim);}
-    .pk-no{position:absolute;left:0;top:0;min-width:26px;height:26px;display:none;align-items:center;justify-content:center;background:var(--gold);color:#2c1a00;font-style:normal;font-size:18px;line-height:1;}
+    .pk-types .chip{min-height:18px;padding:0 5px 1px;font-size:11px;}
+    @media (max-width:430px){.pk-types{gap:2px;} .pk-types .chip{padding:0 3px 1px;font-size:10px;} }
+    @media (max-width:350px){.pk-foot .btn{padding-left:10px;padding-right:10px;white-space:nowrap;} .pk-types .chip{padding:0 2px 1px;font-size:9px;letter-spacing:-.4px;} .pk-name{font-size:13px;} }
+    .pk-kinds .chip.rng{width:20px;min-width:20px;height:19px;font-size:12px;}
+    .pk-tag{position:absolute;right:0;top:0;padding:0 5px;background:rgba(2,4,12,.62);font-size:12px;line-height:18px;color:var(--gold);z-index:1;}
+    .pk-cost{color:var(--gold);}
+    .pk-tag.style{background:#a9500f;color:#fff;}
+    .pk-no{position:absolute;left:0;top:0;min-width:26px;height:26px;display:none;align-items:center;justify-content:center;background:var(--gold);color:#2c1a00;font-style:normal;font-size:18px;line-height:1;z-index:1;}
     .pk-card.on .pk-no{display:flex;}
     .pk-card.lead .pk-no{background:var(--hot);color:#fff;}
-    .pk-vs{position:relative;height:26px;flex:none;}
-    .pk-vs::before{content:"";position:absolute;left:0;right:0;top:11px;height:3px;background:linear-gradient(90deg,transparent,var(--gold),transparent);}
-    .pk-vs span{position:absolute;left:50%;top:0;transform:translateX(-50%);padding:0 14px;background:#0a1024;color:var(--gold);font-size:19px;line-height:26px;letter-spacing:3px;}
-    .pk-bar{flex:none;padding:6px 10px calc(10px + var(--safe-b));background:#0b1230;border-top:3px solid #02040c;}
-    .pk-hint{min-height:20px;margin-bottom:4px;}
+    .pk-vs{position:relative;height:24px;flex:none;}
+    .pk-vs::before{content:"";position:absolute;left:0;right:0;top:10px;height:3px;background:linear-gradient(90deg,transparent,var(--gold),transparent);}
+    .pk-vs span{position:absolute;left:50%;top:0;transform:translateX(-50%);padding:0 14px;background:#0a1024;color:var(--gold);font-size:18px;line-height:24px;letter-spacing:3px;}
+    .pk-bar{flex:none;padding:4px 10px calc(8px + var(--safe-b));background:#0b1230;border-top:3px solid #02040c;}
+    .pk-hint{min-height:20px;margin-bottom:2px;}
     .pk-foot{display:flex;gap:8px;min-height:68px;width:100%;max-width:620px;margin:0 auto;align-items:center;}
-    .pk-foot:empty::after{content:"";}
-    .pk-clock{height:8px;margin:0 3px 6px;background:#0a1024;box-shadow:0 0 0 2px #02040c;}
+    .pk-clock{height:8px;margin:2px 3px 6px;background:#0a1024;box-shadow:0 0 0 2px #02040c;}
     .pk-clock i{display:block;height:100%;width:100%;background:var(--ok);transition:width .25s linear;}
     .pk-clock.hurry i{background:var(--hot);}
     .pk-wait{color:var(--gold);}
-    .pk-dm{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:30;}
-    .pk.g3 .pk-foes .pk-grid,.pk.g2 .pk-foes .pk-grid{gap:7px;}
-    .pk.g3{--ic:clamp(38px,6.6vh,72px);}
-    .pk.g2{--ic:clamp(42px,7.6vh,76px);}
+    .pk-dm{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+    .pk.g2 .pk-foes{--ic:clamp(40px,6.2vh,76px);} .pk.g3 .pk-foes{--ic:clamp(36px,4.8vh,72px);}
+    .pk.g3 .pk-foes .pk-side,.pk.g2 .pk-foes .pk-side{padding-top:3px;padding-bottom:5px;}
     @media (min-width:760px){
-      .pk-body{flex-direction:row;align-items:center;gap:0;padding:0 10px;}
-      .pk{--ic:clamp(54px,13vh,96px);}
+      .pk-body{flex-direction:row;align-items:safe center;padding:8px 12px;--ic:clamp(48px,16.5vh,150px);}
       .pk-foes{order:3;flex:1 1 0;min-width:0;} .pk-side.own{order:1;flex:1 1 0;min-width:0;}
-      .pk-vs{order:2;width:74px;height:64px;} .pk-vs::before{left:36px;right:auto;top:-90px;bottom:-90px;width:3px;height:auto;background:linear-gradient(transparent,var(--gold),transparent);} .pk-vs span{top:18px;padding:4px 8px;}
-      .pk.g3{--ic:clamp(40px,8vh,72px);} .pk-name{font-size:15px;}
-      .pk.watch .pk-body{flex-wrap:wrap;justify-content:center;} .pk.watch .pk-vs{display:none;} .pk.watch .pk-foes{flex-direction:row;flex-wrap:wrap;} .pk.watch .pk-side{flex:1 1 360px;}
+      .pk-vs{order:2;width:74px;height:64px;align-self:center;} .pk-vs::before{left:36px;right:auto;top:-110px;bottom:-110px;width:3px;height:auto;background:linear-gradient(transparent,var(--gold),transparent);} .pk-vs span{top:18px;padding:4px 8px;}
+      .pk.g3 .pk-foes{--ic:clamp(34px,8.4vh,72px);} .pk.g2 .pk-foes{--ic:clamp(38px,12vh,110px);}
+      .pk-name{font-size:16px;} .pk-types .chip{font-size:13px;min-height:20px;} .pk-kinds .chip.rng{width:24px;height:22px;font-size:14px;}
+      .pk.watch .pk-body{flex-wrap:wrap;justify-content:center;} .pk.watch .pk-vs{display:none;} .pk.watch .pk-foes{flex-direction:row;flex-wrap:wrap;gap:10px;} .pk.watch .pk-side{flex:1 1 360px;}
     }
-    @media (max-height:430px){ .pk{--ic:clamp(38px,15vh,64px);} .pk-foot{min-height:52px;} .pk-foot .btn.big{min-height:46px;font-size:17px;padding:4px 14px 7px;} .pk-hint{display:none;} .pk-say{display:none;} }
+    @media (max-height:460px){ .pk-foot{min-height:50px;} .pk-foot .btn.big{min-height:46px;font-size:17px;padding:3px 14px 6px;} .pk-hint,.pk-say{display:none;} .pk-name{font-size:13px;} .pk-types .chip{font-size:11px;min-height:16px;} .pk-kinds .chip.rng{height:17px;font-size:11px;} .pk-side{padding-top:2px;padding-bottom:4px;} .pk-head .btn{min-height:40px;} }
   `);
 
   return { screens: { pick }, board, veil };
