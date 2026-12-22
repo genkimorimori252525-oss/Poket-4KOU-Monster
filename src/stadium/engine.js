@@ -123,6 +123,8 @@ const StEngine = (() => {
     if (st.phase === 'replace') return st.seats.filter(p => emptyNeeds(st, p).length).map(p => p.id);
     return st.seats.filter(p => !st.sides[p.side].out && p.slots.some(s => st.sides[p.side].slots[s] >= 0)).map(p => p.id);
   }
+  /* 範囲技は、当たる敵が多いほど1体ぶんが軽くなる */
+  const spreadOf = (side, list) => RULE.spread[clamp(list.filter(x => x.side !== side).length, 1, RULE.spread.length) - 1];
   function targetsOf(st, m, mv) {
     const mode = modeOf(mv);
     if (mode === 'self') return [{ side: m.side, slot: m.slot, m: m.id }];
@@ -219,7 +221,7 @@ const StEngine = (() => {
     const A = st.mons[mId], D = st.mons[tId], mv = A && A.moves[i];
     if (!mv || mv.hid || !D || mv.kind === 'support') return { min: 0, avg: 0, max: 0, ko: 0, dodge: mv && D ? dodgeBase(A, mv, D) : 0, read: 1 };
     let d = rawDamage(st, A, mv, D), w = rollWidth(A);
-    if (mv.ex && mv.ex.spread && targetsOf(st, A, mv).length > 1) d *= RULE.spread;
+    if (mv.ex && mv.ex.spread) d *= spreadOf(A.side, targetsOf(st, A, mv));
     if (o.read) d *= readBonus(A);
     const lo = mv.ex && mv.ex.sharp ? 1 : 1 - w, hi = 1 + w;
     const min = Math.max(1, Math.round(d * lo)), max = Math.max(1, Math.round(d * hi));
@@ -359,11 +361,11 @@ const StEngine = (() => {
       return;
     }
 
-    const many = e.spread && list.length > 1;
+    const mul = e.spread ? spreadOf(A.side, list) : 1;
     const hit = [];
     for (const D of list) {
       if (rnd(st) < dodgeChance(T, A, mv, D)) { D.tally.dodge++; e.res.push({ t: 'dodge', m: D.id, by: A.id, i }); continue; }
-      e.res.push(strike(st, T, A, i, D, { mul: many ? RULE.spread : 1, cover }));
+      e.res.push(strike(st, T, A, i, D, { mul, cover }));
       hit.push(D);
     }
     aftermath(st, ev, T, A, mv, hit, e.res);
@@ -525,8 +527,7 @@ const StEngine = (() => {
     if (side.out) return;
     side.rank = st.sides.filter(s => !s.out).length;
     side.out = true;
-    for (const id of side.slots) if (id >= 0) { const m = st.mons[id]; m.slot = -1; }
-    side.slots = side.slots.map(() => -1);
+    for (const id of side.slots.slice()) if (id >= 0) leave(st, st.mons[id]);      // 場から下りるんやけん、能力変化も消す（コスト切れなら、まだ立っとる子も下りる）
     st.delayed = st.delayed.filter(x => x.side !== side.id);
     ev.push({ t: 'out', side: side.id, rank: side.rank, why });
     const left = st.sides.filter(s => !s.out);

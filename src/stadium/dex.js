@@ -190,13 +190,22 @@ const StDex = (() => {
     return out;
   }
 
-  const take = (out, key) => { const d = build({ key, moves: [] }); if (d) out.push(d); };
-  /* CPU の手持ち。種から決めるけん、同じ種なら同じ顔ぶれ */
+  const take = (out, key, style) => { const d = build({ key, moves: [], style }); if (d) out.push(d); };
+  /* CPU も、育てて出してくる（持ち味を伸ばすことが多い）。どう育てたかは相手には見せんけん、
+     「思ったより速い、これは速攻やな」と戦いながら読むのは、人が相手の時と同じ */
+  function habit(key, rng) {
+    const d = build({ key, moves: [] }), S = StCfg.STYLES, w = S.map(x => { const up = Object.keys(x.d).find(k => x.d[k] > 0); return !up ? 1 : d ? 0.4 + (d.stats[up] / 60) ** 2 : 0; });
+    let r = rng.next() * w.reduce((a, b) => a + b, 0), i = 0;
+    while (i < S.length - 1 && (r -= w[i]) > 0) i++;
+    return S[i].k;
+  }
+  /* CPU の手持ち。種から決めるけん、同じ種なら同じ顔ぶれ・同じ育ち */
   function random(n, seed, o) {
     o = o || {};
     const rng = new RNG(seed >>> 0 || 1), bag = list.filter(x => (o.src ? o.src.includes(x.src) : true) && !(o.avoid || []).includes(x.key)), out = [];
-    while (bag.length && out.length < n) take(out, bag.splice(rng.int(0, bag.length - 1), 1)[0].key);
-    for (let i = 0; out.length < n && list.length && i < 999; i++) take(out, list[(rng.int(0, 999) + i) % list.length].key);
+    const draw = key => take(out, key, habit(key, rng));
+    while (bag.length && out.length < n) draw(bag.splice(rng.int(0, bag.length - 1), 1)[0].key);
+    for (let i = 0; out.length < n && list.length && i < 999; i++) draw(list[(rng.int(0, 999) + i) % list.length].key);
     return out;
   }
 

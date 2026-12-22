@@ -191,6 +191,8 @@ const StAI = (() => {
   }
 
   const foesOf = (st, m) => E.live(st).filter(x => x.side !== m.side);
+  /* その子が倒れたら、陣営ごと終わるか（控えがもう居らんか、所持コストが尽きる）。見えとる数字だけで分かる */
+  const doom = (st, m) => (st.rule.cost && st.sides[m.side].own <= m.cost) || !st.mons.some(x => x.side === m.side && x.id !== m.id && !x.dead);
   const pct = (d, D) => Math.min(d, D.hp) / D.maxHp * 100;
 
   /* 相手が次に何をしてきそうか。素の威力だけで見積もる（ここで読み合いを始めると堂々めぐりになる） */
@@ -263,7 +265,7 @@ const StAI = (() => {
         const e = E.estimate(st, m.id, i, D.id), d = e.avg * (1 - e.dodge);
         if (D.side === m.side) { own += pct(d, D) * 0.9 + (e.ko > 0.5 ? 40 : 0); continue; }
         val += pct(d, D);
-        koV += e.ko * (1 - e.dodge) * (24 + D.cost * 0.45);
+        koV += e.ko * (1 - e.dodge) * (24 + D.cost * 0.45 + (doom(st, D) ? 40 : 0));
         const faster = E.speed(st, m.id) > E.speed(st, D.id) || mv.pri > 0;
         const g = G[D.id] || [];
         if (e.ko > 0.4 && faster) koV += e.ko * (1 - e.dodge) * Math.min(26, pct(g.reduce((a, x) => a + (x.to === m.id ? x.p * x.d : 0), 0), m) * 0.7);
@@ -294,6 +296,12 @@ const StAI = (() => {
       add('R', '三すくみで勝てそう', readV * L.read * 1.25);
       add('R', '三すくみで負けそう', -riskV * L.read);
       add('R', 'ぶつけ合い', clashV * L.read * 0.7);
+      /* 四つ巴：いちばん余力のある相手から、みんなで削る。放っとくと、その相手が最後に勝つ */
+      if (mode === 'one') {
+        const P = {}; for (const x of st.mons) if (!x.dead && x.side !== m.side) P[x.side] = (P[x.side] || 0) + x.cost * x.hp / x.maxHp;
+        const V = Object.values(P);
+        if (V.length > 1) add('R', '先頭をけずる', clamp((P[list[0].side] / mean(V) - 1) * 60, -14, 20) * L.read * Math.min(1, val / 25));
+      }
       const dAg = (m.per.aggr - 50) / 100, dCa = (m.per.caut - 50) / 100;
       if (mv.power >= 38) { add('P', '好戦', dAg * 14); add('P', '慎重', -dCa * 7); }
     }
@@ -315,6 +323,7 @@ const StAI = (() => {
     {
       const T = [], add = (k, n, v) => { if (Math.abs(v) >= 0.5) T.push([k, n, +v.toFixed(1)]); };
       add('T', '受けるダメージが減る', pct(th.d, m) * 0.45);
+      add('T', 'しのげば倒れん', th.d >= m.hp * 0.9 && th.d * RULE.holdTaken < m.hp ? (doom(st, m) ? 14 : 4) : 0);
       add('T', '待ちが進む', m.cd.reduce((a, c, i) => a + (c > 1 ? 3 + (m.moves[i].power || 20) * 0.1 : 0), 0));
       add('T', '手が止まる', -11);
       add('P', '慎重', (m.per.caut - 50) / 100 * 12); add('P', '好戦', -(m.per.aggr - 50) / 100 * 12);
@@ -331,6 +340,8 @@ const StAI = (() => {
         m.moves.forEach((mv, i) => { if (m.cd[i] <= 0 && mv.kind === 'attack') curBest = Math.max(curBest, pct(E.estimate(st, m.id, i, f.id).avg, f)); });
       }
       add('T', 'この子が助かる', th.d >= m.hp * 0.75 && hpr < 0.6 ? 12 + m.cost * 0.22 : 0);
+      if (st.rule.cost && st.sides[m.side].own <= m.cost && th.d >= m.hp * 0.75) add('T', '倒れたら負けの子を下げる', 26);
+      if (st.rule.cost && st.sides[m.side].own <= b.cost && inD >= b.hp * 0.8) add('T', '出した子が倒れたら負け', -26);
       add('T', '代わりに受ける', -pct(inD, b) * 0.8);
       add('T', '今受けるはずの分', pct(th.d, m) * 0.55);
       add('T', '出した後の強さ', (outBest - curBest) * 0.55);
@@ -593,7 +604,7 @@ const StAI = (() => {
   /* ---------- 選出 ----------
      見せ合いのあと、誰を・どの順で出すか。相手について見えとるのは、名前・タイプ・コストだけ（人と同じ条件）。
      1体ずつの向き合いを総当たりで見積もって、相手の顔ぶれ全体に当たりがよい組を選ぶ。
-     o = {mine:[MonDef], foes:[{name,types,cost}], n:出す数, slots:場に並ぶ数, level, rng} → {order:[手持ちの番号…], think} */
+     o = {mine:[MonDef], foes:[{name,types,cost}], n:出す数, slots:場に並ぶ数, level, rng, cost:false＝コストのルール無し} → {order:[手持ちの番号…], think} */
   function roster(o) {
     const n = Math.min(o.n, o.mine.length), L = LEVEL[o.level] || LEVEL[1], rng = o.rng || new RNG(1), all = o.mine.map((_, i) => i);
     if (!o.level || !o.foes.length) return { order: all.slice(0, n), think: [] };           // よわい子は並べたとおりに出す
@@ -607,19 +618,20 @@ const StAI = (() => {
     };
     const G = M.map(A => F.map(D => ({ hit: rate(A, D), hurt: rate(D, A), fast: clamp((E.speed(st, A.id) - E.speed(st, D.id)) / 100, -1, 1) * 0.12 })));
     const val = g => g.hit - g.hurt + g.fast, mean1 = (a, f) => a.reduce((x, y) => x + f(y), 0) / a.length, fog = all.map(() => (rng.next() - 0.5) * L.noise * 0.05);
-    const own = i => mean1(G[i], val) + fog[i];
+    /* 強い子ばかり並べると、2体たおれた所で所持コストが尽きる。安い子には、安いなりの値打ちがある */
+    const dear = i => (o.cost === false ? 0 : (M[i].cost - 45) * 0.006), own = i => mean1(G[i], val) + fog[i] - dear(i);
     let best = null;
     for (let bits = 1; bits < 1 << all.length; bits++) {
       const set = all.filter(i => bits >> i & 1); if (set.length !== n) continue;
       /* 相手の1体ごとに「いちばん向いとる子」が居るか、と、組の地力 */
-      const v = mean1(F.map((_, j) => j), j => Math.max(...set.map(i => val(G[i][j]) + fog[i]))) * 0.55 + mean1(set, own) * 0.45;
+      const v = mean1(F.map((_, j) => j), j => Math.max(...set.map(i => val(G[i][j]) + fog[i] - dear(i)))) * 0.55 + mean1(set, own) * 0.45;
       if (!best || v > best.v) best = { set, v };
     }
     /* 先頭。いつも一番の子から出したら読まれるけん、近い点の子にもゆずる */
     const order = best.set.slice().sort((a, b) => own(b) - own(a)), lead = softmax(order.map(i => ({ i, score: own(i) * 100 })), 5, rng);
     order.splice(order.indexOf(lead.i), 1); order.unshift(lead.i);
     const pc = x => +(x * 100).toFixed(1);
-    return { order, think: all.map(i => ({ m: i, label: M[i].name, pick: order.indexOf(i) + 1, score: pc(own(i)), terms: [['T', '攻める', pc(mean1(G[i], g => g.hit))], ['T', '受ける', pc(-mean1(G[i], g => g.hurt))], ['R', '先に動けそう', pc(mean1(G[i], g => g.fast))]] })) };
+    return { order, think: all.map(i => ({ m: i, label: M[i].name, pick: order.indexOf(i) + 1, score: pc(own(i)), terms: [['T', '攻める', pc(mean1(G[i], g => g.hit))], ['T', '受ける', pc(-mean1(G[i], g => g.hurt))], ['R', '先に動けそう', pc(mean1(G[i], g => g.fast))], ['T', 'コストの重さ', pc(-dear(i))]] })) };
   }
 
   return { LEVEL, choose, chooseG, replace, imagine, learn, roster };

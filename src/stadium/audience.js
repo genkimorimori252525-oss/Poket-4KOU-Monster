@@ -307,17 +307,17 @@ const StAudience = (() => {
         case 'faint': this._faint(ev, view); break;
 
         case 'own': {
-          const c = this._team(view, ev.side), full = ev.max / RULE.ownMaxMul;
+          const c = this._team(view, ev.side), n = this._alive(view, ev.side);
           M.own[ev.side] = ev.own;
-          if (!this._alive(view, ev.side)) break;          // もう全滅しとる陣営の数字に、今さら何も言わん
+          if (!n || ev.own <= 0) break;                    // もう負けが決まった陣営の数字に、今さら何も言わん
           if (ev.why === 'gain') say('cost.up', 0.35, c);
-          else if (ev.own > 0 && ev.own < full * 0.3) say('cost.low', this._once('low' + ev.side) ? 2 : 0.7, c, { from: 1 });
-          else if (ev.own > 0) say('cost.down', 0.35, c, { from: 0.8 });
+          else if (n > 1 && ev.own <= this._cheap(view, ev.side)) say('cost.low', this._once('low' + ev.side) ? 2.4 : 0.8, c, { from: 1 });
+          else say('cost.down', 0.4, c, { from: 0.8 });
           break;
         }
 
         case 'out': {
-          M.gone[ev.side] = true;
+          M.gone[ev.side] = true; M.lost = ev.side;
           for (const m of view.mons) if (m && m.side === ev.side && B[m.id]) B[m.id].on = false;
           if (two) break;                                 // 2陣営なら、このすぐ後に「end」が来る
           say('out', 3.6, this._crew(view, ev.side), { from: 0.3, span: 2.4 });
@@ -581,7 +581,7 @@ const StAudience = (() => {
       if (E.perfect) K.push(['end.perfect', 5]);
       if (E.back) K.push(['end.comeback', 8]);
       if (view.turn <= 5) K.push(['end.fast', 4]); else if (view.turn >= 18) K.push(['end.long', 4]);
-      if (ev.why === 'judge') K.push(['end.judge', 5]); if (ev.why === 'cost') K.push(['end.cost', 5]);
+      if (ev.why === 'judge') K.push(['end.judge', 5]); if (ev.why === 'cost') K.push(['end.cost', 6, this._team(view, M.lost == null ? 1 - win : M.lost)]);
       if (view.sides.length > 2) K.push(['end.royal', 5]);
       say(K, 11, c, { span: 4.5 });
       if (won != null) {
@@ -600,8 +600,9 @@ const StAudience = (() => {
       const best = view.mons.filter(m => m && (ev.win < 0 || m.side === ev.win)).sort((a, b) => val(b) - val(a))[0], own = hero ? view.mons.filter(m => m && m.seat === hero.id).sort((a, b) => val(b) - val(a))[0] : null;
       return {
         mvp: best ? short(best.name) : '', mine: own ? short(own.name) : '',
-        perfect: ev.why === 'wipe' && up.length > 0 && up.length === mine.length,
-        close: ev.why === 'judge' ? this._lead(view).gap < 0.12 : view.sides.length === 2 && up.length === 1 && up[0].hp / up[0].maxHp < 0.5,
+        perfect: (ev.why === 'wipe' || ev.why === 'cost') && up.length > 0 && up.length === mine.length,
+        /* 勝ったほうも、次に倒れたら終わりやった */
+        close: ev.why === 'judge' ? this._lead(view).gap < 0.12 : view.sides.length === 2 && up.some(m => m.slot >= 0 && m.hp / m.maxHp < 0.5) && (up.length === 1 || (this._costly(view) && M.own[ev.win] <= this._cheap(view, ev.win))),
         back: (M.worst[ev.win] || 0) > 0.28
       };
     }
@@ -637,6 +638,9 @@ const StAudience = (() => {
       if (foes.length) { const f = pick(foes); K.push(['idle.guess', view.turn > 1 ? 4 : 2.2, this._who(view, f.id)]); }
       if (on.length) { const m = pick(on), seen = list(m.moves).filter((v, i) => v && !v.hid && v.name && list(m.seen)[i]); K.push(['idle.mon', 2.8, this._who(view, m.id, { v: seen.length ? short(pick(seen).name) : '' })], has('mon.' + m.name) ? ['mon.' + m.name, 1.2, this._who(view, m.id)] : null); }
       if (low.length) K.push(['idle.low', 3.6, this._who(view, pick(low).id)]);
+      /* 控えはおるのに、場の子が倒れたら所持コストが尽きる。守るか攻めるか、いちばん悩む所 */
+      const edge = this._costly(view) && view.phase !== 'replace' ? on.filter(m => M.own[m.side] <= m.cost && this._alive(view, m.side) > 1) : [];
+      if (edge.length) K.push(['idle.edge', 5, this._who(view, pick(edge).id)]);
       for (const f of this._flow(view, this._lead(view))) K.push([f[0], f[1] * 0.7, f[2]]);
       one(K, me);
       return r.range(1.1, 3.4) * (T > 25 ? 1.5 : 1);
@@ -650,6 +654,12 @@ const StAudience = (() => {
     _mine(view) { const a = list(this.info.me).map(i => view.seats[i]).filter(Boolean); return a.length && a.every(p => p.side === a[0].side) ? a[0] : null; }   // 1台を渡し合う試合は、どっちの味方もせん
     /* 全体技で2体いっぺんに倒れる時、体力は同時に0になるのに「たおれた」は1体ずつ来る。体力0の子はもう数えん */
     _live(m) { const b = m && this.mem.b[m.id]; return !!b && !b.dead && b.hp > 0; }
+    _costly(view) { return (view.rule || {}).cost !== false; }
+    /* 残っとる子のうち、いちばん安い子のコスト。まだ出とらん子は、見せ合いの顔ぶれの中でいちばん安いと見ておく（大げさに言わんため） */
+    _cheap(view, side) {
+      const L = view.mons.filter(m => m && m.side === side && this._live(m)), met = new Set(view.mons.filter(m => m && m.side === side && m.met !== false).map(m => m.name));
+      return Math.min(...L.map(m => { const p = view.seats[m.seat], R = m.cost ? null : p && p.roster; return m.cost || (R ? Math.min(...R.filter(d => !met.has(d.name)).map(d => d.cost)) : 0); }));
+    }
     _alive(view, side) { return view.mons.filter(m => m && m.side === side && this._live(m)).length; }
     /* どの言葉にも効く、場そのものの名札 */
     _stage(view) {

@@ -119,7 +119,11 @@ for (let g = 0; g < N; g++) {
       if (T) judge(m, au, H, real, T, said, me);
     });
     if (m.over) break;
-    for (let t = 0; t < 4; t += 0.25) hear(au.tick(0.25, mine.view));
+    for (let t = 0; t < 4; t += 0.25) {
+      ear = []; const out = au.tick(0.25, mine.view), said = ear; ear = null; hear(out);
+      /* 「この子が倒れたら終わり」は、ほんとうにそうなっとる時だけ */
+      for (const x of said) { used.add(x.k); if (x.k === 'idle.edge') chk('「この子が倒れたらコスト切れ」', m.st.mons.some(q => q.slot >= 0 && !q.dead && q.name === x.c.m && m.st.sides[q.side].own <= q.cost && m.st.mons.some(z => z.side === q.side && z !== q && !z.dead)), x.c.m); }
+    }
     b = m.step();
   }
   for (let t = 0; t < 12; t += 0.25) hear(au.tick(0.25, m.view(me)));
@@ -185,7 +189,7 @@ function judge(m, au, H, e, T, said, me) {
       if (h.hp > 0) chk('立っとる子に「決まった」と言わん', !has('hit.finish') && !has('hit.ohko'), D);
     }
   }
-  if (t === 'own' && has('cost.low')) chk('「所持コストがやばい」', T.own[e.side] < st.sides[e.side].ownMax / C.RULE.ownMaxMul * 0.31, T.own[e.side]);
+  if (t === 'own' && has('cost.low')) { const L = st.mons.filter((q, i) => q.side === e.side && !T.mons[i].dead); chk('「次に倒れたらコスト切れ」', L.length > 1 && L.every(q => q.cost >= T.own[e.side]), T.own[e.side] + ' / ' + L.map(q => q.cost)); }
   if (t === 'end' && e.win >= 0) {
     const team = st.mons.filter(q => q.side === e.win), up = team.filter(q => !q.dead).length;
     if (has('end.perfect')) chk('「完勝」', up === team.length, up + '/' + team.length);

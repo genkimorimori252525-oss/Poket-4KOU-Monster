@@ -46,11 +46,11 @@ const StUIBattle = (() => {
     (function buildTop() {
       const cell = i => {
         const s = P.sides[i], ids = P.seats.filter(p => p.side === i).flatMap(p => p.mons);
-        const num = el('b.num'), bar = el('i', { style: { '--c': StKit.sideCol(i) } }), dots = ids.map(m => el('i.dot', { title: P.mons[m].name }));
+        const num = el('b.num'), bar = el('i', { style: { '--c': StKit.sideCol(i) } }), risk = el('u'), dots = ids.map(m => el('i.dot', { title: P.mons[m].name }));
         const e = el(P.rule.cost ? 'button.sb.tap' : 'div.sb', { style: { '--c': StKit.sideCol(i) }, data: { side: i }, on: P.rule.cost ? { click: () => { ui('ui_drawer'); aboutOwn(); } } : {} },
           el('div.sb-n', null, el('span.sb-s', null, SIDE[i].jp), el('span.cut', null, s.name || SIDE[i].jp + 'チーム')),
-          el('div.sb-d', null, dots), P.rule.cost ? el('div.sb-o', { title: '所持コスト。0になったら負け' }, el('div.meter', null, bar), num) : null);
-        score[i] = { e, num, bar, dots: Object.fromEntries(ids.map((m, k) => [m, dots[k]])), max: ids.length * StCfg.RULE.ownPerMon };
+          el('div.sb-d', null, dots), P.rule.cost ? el('div.sb-o', { title: '所持コスト。0になったら負け' }, el('div.meter', null, bar, risk), num) : null);
+        score[i] = { e, num, bar, risk, on: new Set(), dots: Object.fromEntries(ids.map((m, k) => [m, dots[k]])), max: ids.length * StCfg.RULE.ownPerMon };
         return e;
       };
       const mid = el('div.sb-mid'), n = P.sides.length, near = mySides.length === 1 ? mySides[0] : 0;
@@ -64,19 +64,27 @@ const StUIBattle = (() => {
     })();
     const aboutOwn = () => sheet({ title: '所持コスト', body: el('div.col', null, el('p', null, '名前の下の数字は、チームの「持ちこたえる力」です。四皇モンがたおれると、その子のコストのぶん減ります。0になると、控えが残っていても負けです。'),
       el('p', null, 'たおした側は少し取り返します。コストの低い子で高い子をたおすほど、多く返ってきます。'),
+      el('p', null, '棒の', el('span.sb-key'), 'の部分は、いま場にいる子がたおれた時に減る分です。棒が全部この色になったら、その子がたおれた時点で負けになります。'),
       el('div.col', { style: { gap: '4px' } }, P.sides.map(s => el('div.row.small', null, el('span', { style: { color: StKit.sideCol(s.id) } }, StText.side(view, s.id)), el('b.num.gold', { style: { fontWeight: 400 } }, String(lastOwn[s.id] == null ? score[s.id].max : lastOwn[s.id]))))),
       el('p.small.dim', null, '時間いっぱいまで決着がつかない時は、この数字が多いほうの勝ちです。')) });
     function setOwn(i, own, flash) {
       const s = score[i];
       if (!s || !s.bar || !P.rule.cost) return;
       const was = lastOwn[i]; lastOwn[i] = own;
-      s.bar.style.width = Math.max(0, Math.min(100, own / s.max * 100)) + '%'; s.num.textContent = String(own); s.num.classList.toggle('over', own > s.max);
-      s.e.classList.toggle('danger', own > 0 && own <= s.max * 0.25);
+      s.bar.style.width = Math.max(0, Math.min(100, own / s.max * 100)) + '%'; s.num.textContent = String(own); s.num.classList.toggle('over', own > s.max); risk(i);
       if (flash && was != null && was !== own) { const d = el('span.sb-pop', { cls: own > was ? 'up' : 'down' }, (own > was ? '+' : '') + (own - was)); s.e.append(d); setTimeout(() => d.remove(), 1300); }
     }
+    /* いま場におる子（ダブルなら高いほう）が倒れたら減る分を、棒の上に重ねる。棒ぜんぶを覆ったら、控えが元気でも次で終わり */
+    function risk(i) {
+      const s = score[i], own = lastOwn[i]; if (!s.risk || own == null) return;
+      const c = Math.max(0, ...[...s.on].map(m => (view.mons[m] || P.mons[m]).cost || 0)), w = v => Math.max(0, Math.min(100, v / s.max * 100));
+      s.risk.style.left = w(own - c) + '%'; s.risk.style.width = w(own) - w(own - c) + '%';
+      s.e.classList.toggle('danger', own > 0 && c >= own);
+    }
+    function field(i, m, on) { const s = score[i]; if (!s) return; if (on) s.on.add(m); else s.on.delete(m); risk(i); }
     function syncTop(v) {
       score.t.textContent = String(Math.max(1, v.turn)); score.q.textContent = '第' + Math.max(1, v.quarter) + 'Q' + (StEngine.bonusOf(v.quarter) > 1 ? ' ×' + StEngine.bonusOf(v.quarter).toFixed(2) : '');
-      for (const s of v.sides) { setOwn(s.id, s.own); score[s.id].e.classList.toggle('out', !!s.out); }
+      for (const s of v.sides) { score[s.id].on = new Set(v.mons.filter(m => m.side === s.id && m.slot >= 0 && !m.dead).map(m => m.id)); setOwn(s.id, s.own); score[s.id].e.classList.toggle('out', !!s.out); }
       for (const m of v.mons) dot(m.id, m.dead ? 'dead' : m.slot >= 0 ? 'on' : '');
     }
     function dot(m, k) { const s = score[P.seats[monSeat(m)].side], d = s && s.dots[m]; if (d) { d.className = 'dot ' + k; } }
@@ -102,7 +110,7 @@ const StUIBattle = (() => {
         if (S.room && stage.scenery && S.room.people) onPeople(S.room.people);
         if (S.live) { view = S.view; stage.set(view); syncTop(view); shownN = S.n; }
         S.start();
-        try { StSound.bgm.play(info.bgm || 'battle'); } catch (e) { /* BGMが無くても試合はできる */ }
+        play(info.bgm || 'battle');
         pump();
         if (S.live && !playing && !queue.length) { S.seen(S.n); after(); }
       });
@@ -137,17 +145,29 @@ const StUIBattle = (() => {
       if (dead || playing || queue.length) return;
       if (over) { result(); return; }
       if (view.phase === 'over') return;                              // 'over' が届くのを待つ
-      openBoard();
+      mood(); openBoard();
+    }
+
+    /* ---------- 曲 ---------- */
+    let tune = '';
+    function play(name, o) { tune = name; try { StSound.bgm.play(name, o); } catch (e) { /* 曲が無くても試合はできる */ } }
+    /* 最後の1体が追いつめられたら、曲で知らせる。1度変わったら戻さん（行ったり来たりすると落ちつかん） */
+    function mood() {
+      if (tune === 'pinch') return;
+      const edge = i => { const L = view.mons.filter(m => m.side === i && !m.dead); return !view.sides[i].out && L.length === 1 && L[0].slot >= 0 && L[0].hp <= L[0].maxHp / 3; };
+      const live = view.sides.filter(x => !x.out).map(x => x.id);
+      if ((mySides.length === 1 ? mySides : live.length === 2 ? live : []).some(edge)) play('pinch', { fade: 0.6 });
     }
 
     function onEv(x) {
       const e = x.e, v = x.view;
       note(e, v);
       if (e.t === 'own') setOwn(e.side, e.own, true);
-      if (e.t === 'send') dot(e.m, 'on'); if (e.t === 'recall') dot(e.m, ''); if (e.t === 'faint') dot(e.m, 'dead');
+      if (e.t === 'send' || e.t === 'recall' || e.t === 'faint') { dot(e.m, e.t === 'send' ? 'on' : e.t === 'faint' ? 'dead' : ''); field(v.mons[e.m].side, e.m, e.t === 'send'); }
       if (e.t === 'turn') { score.t.textContent = String(e.n); }
       if (e.t === 'quarter') score.q.textContent = '第' + e.q + 'Q' + (e.bonus > 1 ? ' ×' + e.bonus.toFixed(2) : '');
       if (e.t === 'out' && score[e.side]) score[e.side].e.classList.add('out');
+      if (e.t === 'end') { if (e.win < 0) { tune = ''; try { StSound.bgm.stop(); } catch (x2) { /* 同上 */ } } else { const good = mySides.length !== 1 || e.win === mySides[0]; play(good ? 'win' : 'lose', { wait: good ? 0.6 : 0.9 }); } }
       /* 相手の数字は割合で届くけん、「最大体力の何割を持っていったか」で比べる */
       for (const r of [e].concat(e.res || [])) if (r.t === 'hit' && r.real / r.max > (best ? best.p : 0)) { const w = v.mons[r.by], q = w && w.moves[r.i]; best = { p: r.real / r.max, by: r.by, m: r.m, name: q && q.name || e.name || '' }; }
       if (au) {
@@ -390,9 +410,9 @@ const StUIBattle = (() => {
       stage.focus(s.m >= 0 ? [s.m] : []); stage.say(rep ? '次は　だれを　出す？' : 'だれと　交代する？');
       fill(cmdBox, head(rep ? '次に出す子' : '交代'), el('div.bt-bench', null, L.map(m => {
         const ok = s.switches.includes(m.id) && !gone.includes(m.id);
-        const b = el('button.mv.tg.tap', { type: 'button', disabled: !ok, style: { '--c': StKit.TYPE_COL(m.types[0]), '--r': StKit.sideCol(m.side) }, on: { click: () => { ui('ui_swap'); pick({ a: 'switch', m: m.id }); } } }, face(m.id, 40),
-          el('span.tg-n', null, el('span.row', { style: { gap: '6px', flexWrap: 'nowrap' } }, el('b.cut', null, m.name), m.st ? StKit.statusChip(m.st.k) : null), hpBar(m)),
-          el('span.mv-3', null, StKit.typeChips(m.types), el('span.est.dim', null, m.dead ? 'たおれた' : m.slot >= 0 ? '場にいる' : gone.includes(m.id) ? 'えらんだ' : '')));
+        const b = el('button.mv.tg.tap', { type: 'button', disabled: !ok, style: { '--c': StKit.TYPE_COL(m.types[0]), '--r': StKit.sideCol(m.side) }, on: { click: () => { ui('ui_swap'); pick({ a: 'switch', m: m.id }); } } }, el('span.tg-f', null, face(m.id, 40), P.rule.cost ? el('i.num', { title: 'コスト' }, '◆' + m.cost) : null),
+          el('span.tg-n', null, el('b.cut', null, m.name), hpBar(m)),
+          el('span.mv-3', null, ok ? StKit.typeChips(m.types) : el('span.dim', null, m.dead ? 'たおれた' : m.slot >= 0 ? 'いま場にいる' : gone.includes(m.id) ? 'もうえらんだ' : 'いまは出せない'), m.st && !m.dead ? StKit.statusChip(m.st.k) : null));      // 出せん子は、タイプより理由
         b.go = () => { if (ok) { ui('ui_swap'); pick({ a: 'switch', m: m.id }); } };
         return b;
       })), rep ? null : el('p.small.dim', { style: { margin: '6px 4px 0' } }, '交代は技より先に起きます。出てきたターンは、受けるダメージが半分です'));
@@ -509,7 +529,7 @@ const StUIBattle = (() => {
         toggle('弾幕を出す', opt.dm, v => { opt.dm = v; applyDm(); StSave.save(); }), toggle('にぎやかしの観客', opt.npc, v => { opt.npc = v; applyDm(); StSave.save(); }),
         toggle('画面のゆれと光', opt.shake, v => { opt.shake = v; if (stage) stage.shake = v; StSave.save(); }),
         slider('音量', { min: 0, max: 1, step: 0.05, val: opt.vol, fmt: pct }, v => { opt.vol = v; SND.setMaster(v); StSave.save(); }),
-        toggle('BGM', opt.bgm, v => { opt.bgm = v; try { StSound.apply && StSound.apply(opt); if (v) StSound.bgm.play(info.bgm || 'battle'); else StSound.bgm.stop(); } catch (e) { /* 音が無い環境 */ } StSave.save(); }),
+        toggle('BGM', opt.bgm, v => { opt.bgm = v; try { StSound.apply(opt); } catch (e) { /* 音が無い環境 */ } if (v && tune) play(tune); StSave.save(); }),
         player && !S.replay ? toggle('ずっとおまかせ', autoAll, v => { autoAll = v; if (v && !playing) { h.close(); openBoard(); } }, '四皇モンが自分で考えて戦います') : null,
         root.dataset.tabs === '0' ? el('div', null, el('div.small.dim', null, '試合のようす'), el('div.row', null, TABS.map(t => btn(t.label, () => { h.close(); tab = t.v; const b = el('div.bt-tabbody'); sheet({ title: t.label, body: b, onClose: () => paintTab() }); paintTab(b); }, { cls: 'small' })))) : null,
         triangle(),
@@ -536,7 +556,9 @@ const StUIBattle = (() => {
       }
       const val = m => m.tally.dealt + m.tally.ko * 40 + m.tally.read * 12 + m.tally.clash * 12 + m.tally.dodge * 12, L = view.mons.slice().sort((x, y) => val(y) - val(x)), mvp = L.find(m => w < 0 || m.side === w) || L[0];
       const top1 = (k, label, unit) => { const m = view.mons.slice().sort((x, y) => y.tally[k] - x.tally[k])[0]; return m && m.tally[k] > 0 ? el('div.aw', null, face(m.id, 30), el('span.grow', null, el('span.small.dim', null, label), el('span.cut', null, m.name)), el('b.num.gold', null, m.tally[k] + unit)) : null; };
-      const title = w < 0 ? '引き分け' : one ? (mine ? '勝利！' : '敗北…') : (view.sides[w].name || SIDE[w].jp) + 'の勝ち！', why = { wipe: '', cost: '相手の所持コストが尽きた', giveup: '降参', judge: '時間いっぱい・判定' }[view.why] || '';
+      const title = w < 0 ? '引き分け' : one ? (mine ? '勝利！' : '敗北…') : (view.sides[w].name || SIDE[w].jp) + 'の勝ち！', four = view.sides.length > 2;
+      /* 尽きたのは、負けたほうの所持コスト。四つ巴は最後に消えた人の話になるけん、自分の順位だけ言う */
+      const why = [four && mine === false ? view.sides[mySides[0]].rank + '位' : '', { cost: four ? '' : (mine === false ? '' : '相手の') + '所持コストが尽きた', giveup: '降参', judge: '時間いっぱい・判定' }[view.why]].filter(Boolean).join(' ・ ');
       const res = { win: w, why: view.why, mine, view, ranks: view.sides.slice().sort((x, y) => x.rank - y.rank).map(s => s.id) };
       let next = a.next;
       if (a.onOver) { const r = a.onOver(res); if (r && r.next) next = r.next; }
@@ -635,6 +657,9 @@ const StUIBattle = (() => {
     .dot{width:8px;height:8px;background:#3d4c7c;box-shadow:inset 0 0 0 1px #02040c;}.dot.on{background:var(--c);box-shadow:0 0 0 1px #fff;}.dot.dead{background:#0a1024;box-shadow:inset 0 0 0 1px #46527c;position:relative;}
     .dot.dead::after{content:"";position:absolute;left:1px;right:1px;top:3px;height:2px;background:#7e8bb5;transform:rotate(45deg);}
     .sb-o{display:flex;align-items:center;gap:6px;font-size:12px;}.sb-o .meter{flex:1;height:7px;}.sb-o .meter i{transition:width .5s;}.sb-o b{font-weight:400;min-width:24px;text-align:right;}.sb-o b.over{color:var(--gold);}
+    .sb-o .meter u,.sb-key{background:repeating-linear-gradient(120deg,rgba(4,8,22,.72) 0 2px,rgba(4,8,22,.28) 2px 5px);}.sb-o .meter u{position:absolute;top:0;bottom:0;transition:left .5s,width .5s;}
+    .sb-key{display:inline-block;width:30px;height:9px;margin:0 4px;background-color:var(--p1,#ff5a5a);}
+    .sb.danger .sb-o .meter{box-shadow:0 0 0 2px var(--hot);}
     .sb.danger .sb-o b{color:var(--hot);animation:armed .6s steps(2) infinite;}
     .sb-pop{position:absolute;right:4px;top:100%;z-index:5;padding:0 6px;font-size:15px;background:#0a1126;animation:pop 1.3s forwards;}.sb-pop.up{color:var(--ok);}.sb-pop.down{color:var(--hot);}
     @keyframes pop{0%{transform:translateY(-6px);opacity:0;}15%{transform:none;opacity:1;}75%{opacity:1;}100%{opacity:0;transform:translateY(8px);}}
@@ -672,7 +697,8 @@ const StUIBattle = (() => {
     .bt[data-tight="2"] .bt-sub{font-size:13px;letter-spacing:-.4px;white-space:nowrap;}.bt[data-tight="2"] .bt-sub .sub{font-size:10px;letter-spacing:-.8px;overflow:visible;text-overflow:clip;}
     .bt[data-tight="2"] .mv-2 .ty{font-size:10px;padding:0 3px;letter-spacing:-.5px;}.bt[data-tight="2"] .mv-2{gap:4px;letter-spacing:-.4px;}.bt[data-tight="2"] .mv-1 b{font-size:14px;letter-spacing:-.8px;}
     .bt-sub.glow{--f:#7a3d0a;--b:#2a1200;}.bt-sub.on{--f:#c8641a;}
-    .tg{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;align-content:center;gap:5px 9px;}.tg b{font-weight:400;font-size:16px;}.tg-n{display:flex;flex-direction:column;gap:3px;min-width:0;}.tg .mv-3{grid-column:1/3;}
+    .tg{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;align-content:center;gap:5px 9px;}.tg b{font-weight:400;font-size:16px;}.tg-n{display:flex;flex-direction:column;gap:3px;min-width:0;}.tg .mv-3{grid-column:1/3;flex-wrap:wrap;gap:3px 5px;}
+    .tg-f{position:relative;display:block;}.tg-f i{position:absolute;left:-4px;bottom:-5px;padding:0 3px;background:#02040c;color:var(--gold);font-size:11px;line-height:1.35;font-style:normal;}.bt[data-tight="2"] .tg b{font-size:14px;letter-spacing:-.8px;}
     .bt[data-tight="2"] .hp .num{font-size:11px;}
     .hp{display:flex;align-items:center;gap:7px;}.hp .meter{flex:1;height:8px;}.hp .num{font-size:12px;}
     .bt-bench{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:3px;}.bt-bench .chip.rng{width:20px;min-width:20px;height:20px;font-size:12px;}
