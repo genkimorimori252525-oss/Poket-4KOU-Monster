@@ -63,6 +63,7 @@ function readComments(root) {
 function twins(lines) {
   const out = [];
   for (const k in lines) {
+    if (k === 'wave.clap') continue;                     // 拍手だけは「同じ物の打ち方ちがい」をそろえるのが目的の場面
     const seen = new Map();
     for (const l of lines[k]) { const b = bone(l) || l; if (seen.has(b)) out.push([k, seen.get(b), l]); else seen.set(b, l); }
   }

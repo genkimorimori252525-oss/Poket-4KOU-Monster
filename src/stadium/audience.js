@@ -605,6 +605,8 @@ const StAudience = (() => {
         if (won || !mine) this._wave('wave.win', I.kind === 'king' ? 12 : 7, { ...c, p: me.p }, 0.9);
       } else if (this.rng.next() < 0.7) this._wave('wave.win', 7, c, 0.9);
       if (E.mvp) say('end.mvp', 1.8, { m: E.mvp }, { from: 3.6, span: 2 });
+      /* 最後は拍手で画面が埋まる。勝った側だけやのうて、ええ試合をした両方へ。打ち方は人それぞれやけん、何種類かを重ねる */
+      for (let i = 0; i < 4; i++) this._wave('wave.clap', 4, {}, 2.2 + i * 0.45);
       this._chain('chain.end', { m: E.mvp, p: won === false ? '' : me.p }, 4.2);
     }
     /* どんな終わり方やったか */

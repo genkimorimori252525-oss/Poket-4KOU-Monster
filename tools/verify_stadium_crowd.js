@@ -147,7 +147,7 @@ function judge(m, au, H, e, T, said, me) {
   /* 先ばらし。倒れた・決まったの話は、その出来事が来るまでせん */
   for (const x of said) {
     if (/^(ko|last|chain\.ko|wave\.(ko|last))/.test(x.k)) chk('倒れる前に「倒れた」と言わん', t === 'faint', t + ' ' + x.k);
-    if (/^(end(\.|$)|after|chain\.end|wave\.win)/.test(x.k)) chk('決まる前に「決まった」と言わん', t === 'end', t + ' ' + x.k);
+    if (/^(end(\.|$)|after|chain\.end|wave\.(win|clap))/.test(x.k)) chk('決まる前に「決まった」と言わん', t === 'end', t + ' ' + x.k);
   }
 
   if (t === 'act' || t === 'clash' || t === 'foresee') for (const x of t === 'clash' ? [e.a, e.b] : [e]) {
