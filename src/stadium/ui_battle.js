@@ -29,6 +29,7 @@ const StUIBattle = (() => {
     let sentN = {}, handed = -1, autoAll = false, talkT = 0, tab = 'log', lastOwn = {}, best = null, cheerN = [], betMine = -1, bets = null, stampAt = 0;
     const logBox = el('div.bt-log'), thinkBox = el('div.bt-think'), manBox = el('div.bt-man');
     const talk = [];                                                   // みんなのコメント（横に残す分）
+    let crowdN = 0, saidN = 0, crowdT = 0, seats0 = 0;                 // 来場の数（目に見えとる分）・届いたコメントの数・本物の観客の数
 
     /* ---------- 骨組み ---------- */
     const cv = el('canvas.bt-cv'), dcv = el('canvas.bt-dm'), bubble = el('div.bt-talk', { hidden: true }), badge = el('div.bt-badge', { hidden: true });
@@ -38,6 +39,8 @@ const StUIBattle = (() => {
     const cmdWrap = el('div.bt-cw', null, cmdBox, skipB);
     const mini = el('button.bt-mini.tap', { type: 'button', on: { click: () => { ui('ui_drawer'); chatSheet(); } } }, '弾幕');
     stageBox.append(mini);
+    const live = el('div.bt-live', { hidden: true }), liveN = el('b.num'), liveC = el('b.num'), liveK = el('span', null, '来場');
+    put(live, el('span', null, liveK, liveN), el('span', null, 'コメント', liveC));
     const root = el('div.bt', null, top, stageBox, cmdWrap, tabs, chat);
     box.append(root);
 
@@ -187,7 +190,7 @@ const StUIBattle = (() => {
 
     /* ---------- 弾幕・応援 ---------- */
     function onSay(c) {
-      dm.push({ ...c, kind: c.stamp ? 'stamp' : 'say' });
+      dm.push({ ...c, kind: c.stamp ? 'stamp' : 'say' }); saidN++;
       if (c.name) { talk.push(c); if (talk.length > 60) talk.shift(); if (tab === 'men') paintTab(); }
       if (c.id && stage && stage.scenery && stage.scenery.jump) stage.scenery.jump(c.id);
       if (S.kind === 'local' && au && c.own) npc(au.echo(c.text, view));
@@ -197,7 +200,17 @@ const StUIBattle = (() => {
       if (stage && stage.scenery) { if (stage.scenery.hype) stage.scenery.hype(0.7); if (c.by && stage.scenery.jump) stage.scenery.jump(c.by); }
       paintCheer();
     }
-    function onPeople(list) { if (stage && stage.scenery && stage.scenery.people) stage.scenery.people((list || []).filter(p => p.on !== false && !(p.seat >= 0) && !p.tv).map(p => ({ id: p.id, name: p.name, side: p.side, you: !!p.you }))); if (tab === 'men') paintTab(); }
+    /* 客席の人数とコメントの数。ひとりの時は客席の声（audience.js）の分、通信の時は**本物の人の数だけ**。混ぜて盛ったらいかん */
+    function paintLive(dt) {
+      const net = S.kind === 'net', on = ready && (net ? seats0 > 0 : !!au && opt.npc);
+      if (live.hidden === on) live.hidden = !on;
+      if (!on || (crowdT -= dt) > 0) return;
+      crowdT = 0.12;
+      const to = net ? seats0 : au.people;
+      crowdN = Math.abs(to - crowdN) < 1 || !crowdN ? to : crowdN + (to - crowdN) * 0.12;
+      liveK.textContent = net ? '観客' : '来場'; liveN.textContent = Math.round(crowdN).toLocaleString('ja-JP'); liveC.textContent = (net ? saidN : au.count).toLocaleString('ja-JP');
+    }
+    function onPeople(list) { seats0 = (list || []).filter(p => p.on !== false && !(p.seat >= 0) && !p.tv).length; if (stage && stage.scenery && stage.scenery.people) stage.scenery.people((list || []).filter(p => p.on !== false && !(p.seat >= 0) && !p.tv).map(p => ({ id: p.id, name: p.name, side: p.side, you: !!p.you }))); if (tab === 'men') paintTab(); }
 
     /* 打つところ。盤の下の1行（chat）と、場所が無い時のシート（弾幕ボタン）の両方で同じ部品を使う */
     const cs = { color: '#ffffff', size: 'm', pos: 'flow' };
@@ -209,7 +222,7 @@ const StUIBattle = (() => {
     }
     function buildChat() {
       const c = composer(null, !player), pal = el('button.btn.small.icon', { type: 'button', 'aria-label': '色と位置', on: { click: () => sheet({ title: 'コメントの見た目', body: looks(k => { pal.firstChild.style.background = k; }) }) } }, el('span.pal', { style: { background: cs.color } }));
-      fill(chat, pal, c.box, btn('スタンプ', () => stamps(), { cls: 'small' }), c.go);
+      fill(chat, live, pal, c.box, btn('スタンプ', () => stamps(), { cls: 'small' }), c.go);
       chat.inp = c.inp;
     }
     function chatSheet() {
@@ -566,6 +579,7 @@ const StUIBattle = (() => {
         el('div.rs-m', null, face(mvp.id, 72), el('div.grow', null, el('div.small.gold', null, 'MVP'), el('div.big.cut', null, mvp.name), el('div.small.dim', null, '与えた ' + mvp.tally.dealt + ' ・ たおした ' + mvp.tally.ko + ' ・ 読み勝ち ' + mvp.tally.read))),
         el('div.rs-a', null, top1('dealt', 'いちばん与えた', ''), top1('taken', 'いちばん耐えた', ''), top1('read', '読み勝ち王', '回'), top1('dodge', 'かわし王', '回')),
         best ? el('div.small.center', null, el('span.dim', null, '最大の一撃　'), view.mons[best.by] ? view.mons[best.by].name : '', 'の ', best.name, ' → ', view.mons[best.m].name, ' の体力を ', el('b.num.gold', null, pct(best.p)), ' けずった') : null,
+        au && opt.npc && S.kind !== 'net' ? el('div.small.center', null, el('span.dim', null, '来場　'), el('b.num.gold', null, au.people.toLocaleString('ja-JP')), ' 人', el('span.dim', null, '　コメント　'), el('b.num.gold', null, au.count.toLocaleString('ja-JP')), ' 件') : null,
         el('div.rs-b', null, next ? btn(next.label, next.fn, { cls: 'main big wide', snd: 'ui_order' }) : null, a.again ? btn('もう一度', a.again, { cls: next ? '' : 'main big' }) : null,
           replay && !S.replay ? btn('リプレイ', () => StApp.go('battle', { session: StLocal.replay(replay, { ...info, talk: null }) })) : null,
           one && !S.replay && S.kind === 'local' ? btn('編成をなおす', () => StApp.go('teams', { n: F.mons })) : null, btn(S.kind === 'net' ? '部屋へもどる' : 'もどる', () => leave(), { cls: 'ghost' })));
@@ -607,6 +621,7 @@ const StUIBattle = (() => {
         if (stage) { stage.update(dt); stage.draw(); }
         if (dm) { if (au && ready) npc(au.tick(dt, playing ? null : view)); dm.soft = frames(); dm.update(dt); dm.draw(); }
         if (talkT > 0 && (talkT -= dt) <= 0) bubble.hidden = true;
+        paintLive(dt);
         tickClock(dt);
         /* 万が一、舞台が終わりを返さんかったら、絵を飛ばしてでも試合を進める */
         if (playing && (playT += dt) > 75) { console.error('[舞台] 終わりが来んけん飛ばした'); playT = 0; stage.skip(); }
@@ -719,6 +734,9 @@ const StUIBattle = (() => {
     .hd-t{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:center;gap:10px;}
     .hd-m{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-size:12px;}.hd-m .chip.rng{width:18px;min-width:18px;height:18px;font-size:11px;margin-right:4px;}.hd-m .cd{color:#7180ac;}.hd-m b{font-weight:400;color:var(--gold);}
     .bt-chat{grid-area:chat;display:flex;align-items:center;gap:4px;padding:5px 5px calc(5px + var(--safe-b));background:#0a1126;box-shadow:inset 0 3px 0 #02040c;}
+    .bt-live{display:flex;gap:14px;font-size:12px;line-height:14px;color:#8a99c4;white-space:nowrap;}.bt-live[hidden]{display:none;}.bt-live b{margin-left:5px;font-weight:400;color:#dfe6ff;}
+    .bt[data-lay=tall] .bt-chat{flex-wrap:wrap;}.bt[data-lay=tall] .bt-live{flex:1 0 100%;padding:0 4px 1px;}.bt[data-lay=wide] .bt-live{flex-direction:column;gap:3px;padding:0 6px 0 4px;}
+    .bt[data-lay=flat] .bt-live,.bt[data-lay=tall][data-tabs="0"] .bt-live{display:none;}
     .bt-chat .btn{min-height:42px;}.pal{display:block;width:20px;height:20px;box-shadow:0 0 0 2px #02040c;}
     .picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:8px;}.pick{height:44px;border:0;cursor:pointer;box-shadow:inset 0 0 0 2px #02040c;}.pick.on{outline:3px solid var(--gold);outline-offset:2px;}
     .stamps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}.stamp{min-height:44px;padding:4px 2px;border:0;background:#131c3a;font-size:14px;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.12),inset 0 -3px 0 rgba(0,0,0,.35);}.stamp:active{transform:translateY(2px);filter:brightness(1.5);}

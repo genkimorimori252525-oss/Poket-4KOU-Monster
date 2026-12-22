@@ -89,6 +89,8 @@ const StAudience = (() => {
       this.volume = 0.7;                                 // 0〜1。0で黙る
       this.info = {};
       this.count = 0;                                    // この試合で流れたコメントの数（自分の分も足してよい）
+      this.people = 0;                                   // 来場の数。最初の出来事で決まって、見せ場のたびに増える
+      this._door = new RNG(((seed >>> 0) ^ 0x5d00) || 1); // 言葉の乱数とは分ける。人数のせいで流れる言葉が変わったら、直す時に訳が分からんくなる
       this.load = 0;                                     // 今どれだけ喋っとるか。立てこんどる時に小さい出来事を流すため
       this._bag = [];
       this._next = 1.2; this._calm = 0; this._think = 0; this._over = 0;
@@ -118,6 +120,18 @@ const StAudience = (() => {
       for (const s of view.sides) { M.own[s.id] = start ? s.ownMax / RULE.ownMaxMul : s.own; M.gone[s.id] = !start && !!s.out; }
       if (!start) { M.turn = view.turn || M.turn; M.q = view.quarter || M.q; view.mons.forEach((m, i) => { if (m && (m.slot >= 0 || m.dead)) M.met[i] = 1; }); M.dead = M.b.filter(x => x.dead).length; }
     }
+    /* 人が集まってくる。強い相手・連勝中・いい時間ほど最初から多くて、盛り上がるほど増える。
+       画面の隅に出す数だけの話で、試合には何も起きん */
+    _arrive(ev) {
+      const I = this.info, r = this._door;
+      if (!this.people) {
+        const base = { free: 420, trial: 980, boss: 2900, king: 11000, watch: 560, replay: 380 }[I.kind] || 420, late = I.hour >= 19 || I.hour < 2;
+        this.people = Math.round(base * (0.75 + r.next() * 0.6) * (1 + (I.level || 0) * 0.2) * (1 + Math.min(10, I.streak || 0) * 0.12) * (late ? 1.25 : 1));
+        return;
+      }
+      const up = { turn: 0.022, faint: 0.075, clash: 0.03, quarter: 0.03, out: 0.05, end: 0.06 }[ev.t];
+      if (up) this.people += 1 + Math.round(this.people * up * (0.4 + r.next() * 1.2));
+    }
     /* 1試合に1回しか言わんこと */
     _once(k) { const T = this.mem.told; if (T[k]) return false; T[k] = 1; return true; }
 
@@ -132,6 +146,7 @@ const StAudience = (() => {
         const rest = ev.t === 'turn' || ev.t === 'need' || ev.t === 'end';
         if (rest || !this.mem.b) this._sync(view, ev.t === 'begin');
         this.mem.mid = !rest;
+        this._arrive(ev);
         this._hear(ev, view);
       } catch (e) { console.warn('客席が転んだ', ev.t, e); }
       return this._flush(ev.t === 'end' ? 24 : ev.t === 'faint' || ev.t === 'begin' ? 13 : 9);
