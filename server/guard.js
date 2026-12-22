@@ -87,7 +87,7 @@ const LETTERS = 'CFHJKMPRTWXY3479', CODE = 4;
 const code = s => (typeof s === 'string' ? s.slice(0, 40).normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) : '');
 
 /* ---------- 部屋の決まり ---------- */
-const DEFAULT_OPT = { fmt: 'single', timer: 45, mode: 'free', scenery: 'stadium', cost: true, mons: 3 };
+const DEFAULT_OPT = { fmt: 'single', timer: 45, mode: 'free', scenery: 'stadium', cost: true, show: true, mons: 3 };
 
 /* 分かる所だけ受けとって、あとは今までのまま。was が無ければ既定 */
 function options(S, x, was) {
@@ -97,10 +97,15 @@ function options(S, x, was) {
   return {
     fmt, timer: num(o.timer, 15, 180, w.timer), mode: o.mode === 'king' || o.mode === 'free' ? o.mode : w.mode,
     scenery: typeof o.scenery === 'string' && /^[a-z0-9_]{1,16}$/.test(o.scenery) ? o.scenery : w.scenery,
-    cost: typeof o.cost === 'boolean' ? o.cost : w.cost,
+    cost: typeof o.cost === 'boolean' ? o.cost : w.cost, show: typeof o.show === 'boolean' ? o.show : w.show,      // show＝始める前に、見せ合いをするか
     /* 1席が連れていく数。1人で2体出す形は、2体おらんと枠が空く */
     mons: num(o.mons, F.seatsPerSide > 1 ? 1 : F.slots, F.maxMons, fmt === w.fmt ? w.mons : F.mons)
   };
+}
+
+/* 見せ合いで出す子と順番。n体ちょうど・重なり無し・手持ちの中から。ちがえば null */
+function order(x, n, max) {
+  return Array.isArray(x) && x.length === n && x.every(k => index(k, max) >= 0) && new Set(x).size === n ? x.slice() : null;
 }
 
 /* ---------- 入力 ---------- */
@@ -123,4 +128,4 @@ function command(S, x) {
   return { slots, shout: h == null || h === false ? null : { k: isObj(h) && own(S.StCfg.SHOUT, h.k) ? h.k : '?', m: isObj(h) ? index(h.m, 99) : -1 } };
 }
 
-module.exports = { Refuse, refuse, own, isObj, index, Bucket, Gate, name, comment, color, oneOf, stamp, LETTERS, CODE, code, options, command, NAME, SAY };
+module.exports = { Refuse, refuse, own, isObj, index, Bucket, Gate, name, comment, color, oneOf, stamp, LETTERS, CODE, code, options, order, command, NAME, SAY };

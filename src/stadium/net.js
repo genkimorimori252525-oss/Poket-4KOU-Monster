@@ -113,6 +113,7 @@ const StNet = (() => {
     let tries = 0, upAt = 0, heard = 0, probe = 0, slow = 0, told = false, dueAt = 0;
     let handT = 0, retryT = 0, probeT = 0;
     let id = null, name = '', typed = '', room = null, rooms = [], cur = null;             // name: サーバーが決めた名前（かぶると番号が付く）／typed: 本人が打った名前
+    let picking = null, mind = null;                                                       // picking: いまの見せ合い／mind: そこで「この順で出す」と決めた物
     let want = null, tv = false, left = null, strayed = false;                             // want: 入っとるつもりの部屋／left: 出たつもりの部屋／strayed: 名簿から消えとって、入り直しよる最中
     let held = [], job = Promise.resolve();
 
@@ -182,6 +183,16 @@ const StNet = (() => {
     }
 
     /* ---------- 届いた物 ---------- */
+    /* 札に顔を付けて、StKit.icon() にそのまま渡せる形にする。同じ顔には同じ look を使い回す（変えると、部屋が動くたびに絵を読み直す） */
+    function dress(x) {
+      const uri = faces.get(x.pic), k = (x.art || '') + '|' + (uri ? x.pic : '');
+      if (!looks.has(k)) looks.set(k, { images: uri ? { normal: uri } : {}, art: x.art || null });
+      x.look = looks.get(k);
+      return x;
+    }
+    /* 残り秒は、いつ読んでも今の値になるようにしておく（画面は毎コマ読むだけでよい） */
+    const clock = (x, sec) => { const end = now() + sec * 1000; Object.defineProperty(x, 'left', { configurable: true, enumerable: true, get: () => Math.max(0, (end - now()) / 1000) }); };
+
     const TAKE = {
       welcome(m) {
         id = m.id; name = m.name; token.set(m.token);
@@ -203,23 +214,40 @@ const StNet = (() => {
       pics(m) { for (const k in m.list) faces.set(k, m.list[k]); },
       room(m) {
         if (m.code === left) return;                   // 「出る」を押したのと行き違いになった知らせ
-        /* 1匹ずつ StKit.icon() にそのまま渡せる形にする。同じ顔には同じ look を使い回す（変えると、部屋が動くたびに絵を読み直す） */
-        for (const s of m.seats) {
-          if (s.who) s.who.you = s.who.id === id;
-          for (const x of s.team || []) {
-            const uri = faces.get(x.pic), k = (x.art || '') + '|' + (uri ? x.pic : '');
-            if (!looks.has(k)) looks.set(k, { images: uri ? { normal: uri } : {}, art: x.art || null });
-            x.look = looks.get(k);
-          }
-        }
+        for (const s of m.seats) { if (s.who) s.who.you = s.who.id === id; (s.team || []).forEach(dress); }
         for (const p of m.people) p.you = p.id === id;
         room = m; want = m.code; strayed = false;
-        if (m.state === 'lobby' && cur) cur._end('切れているあいだに、試合が終わっていました');
+        if (m.state !== 'pick') picking = null;
+        if (cur && (m.state === 'lobby' || m.state === 'pick')) cur._end('切れているあいだに、試合が終わっていました');
         B.emit('room', room); both('people', room.people);
+      },
+      /* 見せ合い。札は StUIPick.board() にそのまま渡せる形にする。
+         つなぎ直した時にも同じ卓が届くけど、そこで「新しい卓が来た」と言うたら、画面が作り直されて選びかけが消える。
+         いまの卓に書き足して、だれが決まったかだけ言い直す */
+      pick(m) {
+        if (!room) return;
+        const again = !!picking && picking.g === m.g, p = again ? picking : m;
+        if (again) { for (const s of p.seats) s.done = m.seats[s.seat].done; p.order = m.order; }
+        else {
+          for (const s of m.seats) for (const x of s.mons) Object.assign(dress(x), { hid: true, moves: [] });
+          (m.mine || []).forEach(dress);
+          picking = m; mind = null;
+        }
+        clock(p, m.left);
+        if (mind && p.mine && String(p.order) !== String(mind)) raw({ t: 'pick', order: p.order = mind });     // 決めた順が届いとらん（選び直しも）＝送る途中で線が切れとった
+        if (again) B.emit('picked', { seats: p.seats.filter(s => s.done).map(s => s.seat), left: p.left }); else B.emit('pick', p);
+      },
+      picked(m) {
+        if (!picking) return;
+        for (const s of picking.seats) s.done = m.seats.includes(s.seat);
+        clock(picking, m.left);
+        B.emit('picked', m);
       },
       match(m) {
         if (!room) return;                             // もう部屋を出た
         if (!m.pack) { if (cur && cur.g === m.g) cur._sync(m); return; }
+        const L = m.pack.looks, put = d => { d.look = L[d.look]; };                    // 絵は1か所にまとめて届く。元の形へ戻す
+        m.pack.mons.forEach(put); for (const s of m.pack.seats) (s.roster || []).forEach(put); delete m.pack.looks;
         if (cur) cur._end();
         cur = session(m);
         B.emit('match', cur);
@@ -243,6 +271,8 @@ const StNet = (() => {
           }
           want = room ? room.code : null;
         }
+        if (m.re === 'pick' && picking) picking.order = mind = null;                   // 通らんかった。まだ決めとらん扱いにもどす
+        if ((m.re === 'cmd' || m.re === 'undo') && m.code === 'slow' && cur) cur._slow();
         both('err', m);
       },
       pong() {}
@@ -253,7 +283,7 @@ const StNet = (() => {
        ============================================================ */
     function session(m) {
       const E = StLocal.bus(), sent = {}, kept = {};
-      let got = m.n, shown = 0, on = false, over = null, said = false, box = [], wait = null, waitAt = 0, gone = false;
+      let got = m.n, shown = 0, on = false, over = null, said = false, box = [], wait = null, waitAt = 0, gone = false, slowT = 0;
 
       const S = {
         kind: 'net', g: m.g, pack: m.pack, view: m.view, n: m.n, me: m.me, info: m.info, live: m.live, on: E.on,
@@ -310,11 +340,13 @@ const StNet = (() => {
         },
         _wait(w) {
           wait = w; waitAt = now();
-          for (const s of S.me) {                      // 出したはずの手がサーバーに無い＝送る途中で線が切れとった
-            const x = sent[s];
-            if (x && x.n === w.n && x.link !== link && w.seats.includes(s)) { x.link = link; raw({ t: 'cmd', n: x.n, seat: s, cmd: x.cmd }); }
-          }
+          for (const s of w.seats) if (sent[s] && sent[s].n === w.n && sent[s].link !== link) again(s);      // 出したはずの手がサーバーに無い＝送る途中で線が切れとった
           if (on) E.emit('wait', { seats: w.seats, left: w.left });
+        },
+        /* 「決める」「やめる」を連打しすぎて断られた。ひと呼吸おいて、いま画面に出とるとおりに言い直す */
+        _slow() {
+          clearTimeout(slowT);
+          slowT = setTimeout(() => { if (up && !over && !gone) for (const s of S.me) if (sent[s] && sent[s].n === S.n) again(s); else raw({ t: 'undo', n: S.n, seat: s }); }, 1000);
         },
         _keep(k, v) { kept[k] = v; if (on) E.emit(k, v); },
         _result(r) { over = r; finish(); },
@@ -327,6 +359,7 @@ const StNet = (() => {
           if (why && !over) { E.emit('close', { msg: why, gone: true }); B.emit('gone', { session: S, msg: why }); }
         }
       };
+      function again(s) { const x = sent[s]; x.link = link; raw({ t: 'cmd', n: x.n, seat: +s, cmd: x.cmd }); }
       /* 新しく見えた技を持ち物へ書き足してから渡す（書き足さんと、画面が絵を描けん） */
       function apply(b) { S.n = b.n; S.view = b.view; StMatch.reveal(S.pack, b.fresh); }
       function deliver(b) { apply(b); E.emit('batch', b); S.live = true; }
@@ -349,14 +382,15 @@ const StNet = (() => {
       /* 'online' ／ 'connecting' つなぎよる ／ 'retry' 切れて次を待ちよる ／ 'stopped' 別の画面へ移った ／ 'closed' */
       get status() { return dead ? 'closed' : stopped ? 'stopped' : up ? 'online' : ws ? 'connecting' : 'retry'; },
       get retryIn() { return dueAt ? Math.max(0, (dueAt - now()) / 1000) : 0; },
-      get session() { return cur && room && room.state !== 'lobby' ? cur : null; },
+      get session() { return cur && room && (room.state === 'battle' || room.state === 'result') ? cur : null; },
+      get picking() { return room ? picking : null; },                                 // 見せ合いの最中だけ
       get seat() { return room ? room.seats.findIndex(s => s.who && s.who.id === id) : -1; },
       get isHost() { return !!room && room.host === id; },
 
       hello(n) { n = String(n == null ? '' : n); if (n === typed) return; typed = n; if (up) raw({ t: 'hello', name: n }); },
       make(opt, o) { left = null; want = null; tv = !!(o && o.tv); post({ t: 'make', opt, tv }); },
       join(code, o) { left = null; want = String(code || '').toUpperCase(); tv = !!(o && o.tv); post({ t: 'join', code: want, tv }); },
-      leave() { left = room ? room.code : want; want = null; room = null; if (cur) cur._end(); cur = null; post({ t: 'leave' }); B.emit('room', null); },
+      leave() { left = room ? room.code : want; want = null; room = null; picking = null; if (cur) cur._end(); cur = null; post({ t: 'leave' }); B.emit('room', null); },
 
       sit(seat) { post({ t: 'sit', seat }); }, stand() { post({ t: 'stand' }); }, queue(on) { post({ t: 'queue', on: on !== false }); },
       /* 使う四皇モンを渡す。重い写真は縮めてから送るけん、少し後になる。続けて ready() を呼んでも順番は守る */
@@ -370,6 +404,8 @@ const StNet = (() => {
       ready(on) { job.then(() => post({ t: 'ready', on: on !== false })); },
       opt(o) { post({ t: 'opt', opt: o }); }, cpu(seat, level) { post({ t: 'cpu', seat, level: level == null ? null : level }); }, kick(who) { post({ t: 'kick', id: who }); },
       start() { job.then(() => post({ t: 'start' })); }, again() { post({ t: 'again' }); },
+      /* 見せ合いで、出す子を順番に。全員がそろうまでは選び直せる。切れとったら、つながった時に pick() が出し直す */
+      pick(order) { if (!picking || !picking.mine) return; picking.order = mind = order.slice(); if (up) raw({ t: 'pick', order: mind }); },
       say(x) { post({ t: 'say', text: x.text, color: x.color, size: x.size, pos: x.pos, stamp: x.stamp }); },
       cheer(side) { post({ t: 'cheer', side }); }, bet(side) { post({ t: 'bet', side }); },
 

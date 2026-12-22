@@ -33,6 +33,8 @@ function ok(c, label, more) {
 }
 const same = (a, b, label) => ok(JSON.stringify(a) === JSON.stringify(b), label, { これが: a, こうなるはず: b });
 const nap = ms => new Promise(r => setTimeout(r, ms));
+/* 届くのを待つ長さ。ほかの仕事で重い機械でも誤って落ちんように、長めに待つ。1つでも落ちたあとは、もう長くは待たん */
+const patience = () => (bad.length ? 4000 : 20000);
 
 /* ---------- 作り物の時計 ---------- */
 class Clock {
@@ -76,10 +78,10 @@ class Kid {
   }
   send(x) { this.ws.send(typeof x === 'string' ? x : JSON.stringify(x)); }
   /* これから届く t を待つ */
-  next(t, test, ms) {
+  next(t, test) {
     return new Promise((y, n) => {
       const f = m => { if (m.t !== t || test && !test(m)) return; clearTimeout(k); this.ears.delete(f); y(m); };
-      const k = setTimeout(() => { this.ears.delete(f); n(new Error(this.name + ' に ' + t + ' が届かん（最後に届いたのは ' + this.got.slice(-3).map(m => m.t).join() + '）')); }, ms || 6000);
+      const k = setTimeout(() => { this.ears.delete(f); n(new Error(this.name + ' に ' + t + ' が届かん（最後に届いたのは ' + this.got.slice(-3).map(m => m.t).join() + '）')); }, patience());
       this.ears.add(f);
     });
   }
@@ -101,29 +103,43 @@ const room = code => A.arena.rooms.get(code);
 /* ---------- 四皇モン ---------- */
 /* 技の名前を1本ずつ変えとく。届いた文字の中に、まだ見えんはずの名前が混ざっとらんかを探せる */
 const TYPE = () => Object.keys(S.TYPES);
-let made = 0;
-function mon(o) {
-  const no = ++made, ty = TYPE(), h = (k, a, b) => a + Math.floor(S.hash3(no, k, 7) * (b - a + 1));
-  const d = S.StParty.fromMaker({ name: 'モン' + no, types: [ty[h(1, 0, ty.length - 1)], null], stats: { atk: h(2, 50, 95), def: h(3, 20, 60), hp: h(4, 20, 60), spd: h(5, 10, 95), eva: h(6, 5, 40), int: h(7, 10, 95) }, per: { aggr: h(8, 0, 99), caut: 40, loyal: 60, self: 20 } }, { uid: 'saved:モン' + no });
+/* 四皇モンも試合の種も、いつ走らせても同じにする（落ちた時に、もう一度同じことを起こせる）。ほかの顔ぶれで試すなら SEED=2 */
+const SEED = +process.env.SEED || 1;
+let made = SEED * 1000, dice = SEED * 1000;
+/* 途中で終わると困る試合には hard を付ける。硬い子どうしなら、コストのルールを外せば16番より前には終わらんし、倒れる子はちゃんと出る */
+function mon(o, hard) {
+  const no = ++made, ty = TYPE(), h = (k, a, b) => a + Math.floor(S.hash3(no, k, 7) * (b - a + 1)), [atk, def, hp] = hard ? [[30, 60], [80, 100], [85, 100]] : [[50, 95], [20, 60], [20, 60]];
+  const d = S.StParty.fromMaker({ name: 'モン' + no, types: [ty[h(1, 0, ty.length - 1)], null], stats: { atk: h(2, ...atk), def: h(3, ...def), hp: h(4, ...hp), spd: h(5, 10, 95), eva: h(6, 5, 40), int: h(7, 10, 95) }, per: { aggr: h(8, 0, 99), caut: 40, loyal: 60, self: 20 } }, { uid: 'saved:モン' + no, style: S.StCfg.STYLES[1 + no % (S.StCfg.STYLES.length - 1)].k });
   const m = JSON.parse(JSON.stringify(d));
   m.moves.forEach((v, i) => { v.name = '秘技' + no + 'の' + i; });
   return Object.assign(m, o);
 }
-const team = n => Array.from({ length: n }, () => mon());
+const team = (n, hard) => Array.from({ length: n }, () => mon(null, hard));
+const LONG = { cost: false };                  // 長く続けたい試合の決まり。setUp は、これが付いとったら硬い子を持たせる
 
-/* 部屋を作って、席について、準備まで。players[0] が部屋主 */
+/* 部屋を作って、席について、準備まで。players[0] が部屋主。見せ合いは、書いた時だけ（ほかの節を短くするため） */
 async function setUp(players, opt, watchers) {
   const [host, ...rest] = players, r = host.next('room');
-  host.send({ t: 'make', opt }); const code = (await r).code;
+  host.send({ t: 'make', opt: { show: false, ...opt } }); const code = (await r).code;
   for (const p of rest.concat(watchers || [])) { const e = await p.ask({ t: 'join', code }); if (e) throw new Error('入れん: ' + e.msg); }
   for (let i = 0; i < players.length; i++) {
-    const p = players[i]; p.team = team(host.room.opt.mons);
+    const p = players[i], o = host.room.opt; p.team = team(o.show ? S.StCfg.FORMATS[o.fmt].maxMons : o.mons, !o.cost);
     for (const m of [{ t: 'sit', seat: i }, { t: 'team', mons: p.team }, { t: 'ready', on: true }]) { const e = await p.ask(m); if (e) throw new Error(p.name + ' ' + m.t + ': ' + e.msg); }
     p.seat = i;
   }
   await host.sync();
   return code;
 }
+/* 見せ合いを済ませる。並べたとおりやと選んだか分からんけん、くじで決める */
+async function pickAll(players) {
+  for (const k of players) {
+    const p = await k.have('pick'), r = new S.RNG(made * 31 + p.me + 1), bag = p.mine.map((m, i) => i);
+    k.order = Array.from({ length: p.n }, () => bag.splice(r.int(0, bag.length - 1), 1)[0]);
+    const e = await k.ask({ t: 'pick', order: k.order }); if (e) throw new Error(k.name + ' の選出: ' + e.msg);
+  }
+}
+/* 選出の顔ぶれだけ抜いた盤。リプレイは答え合わせやけん、顔ぶれは付いてこん */
+const bare = v => ({ ...v, seats: v.seats.map(s => ({ ...s, roster: null })) });
 /* 自分に見えとる盤だけを見て、次の手を決める */
 function choose(view, seat, n) {
   const o = { level: 1, rng: new S.RNG(n * 977 + seat * 31 + 5), memo: {} };
@@ -138,10 +154,13 @@ function leaks(k, mt, eye) {
     const at = '（' + JSON.parse(text).t + '）';
     for (const m of mt.st.mons) if (m.side !== side) mt.defs[m.id].moves.forEach((v, i) => { if (!m.seen[i] && text.includes('"' + v.name + '"')) out.push('まだ使っとらん技 ' + v.name + at); });
     if (text.includes('"seed":' + mt.seed) || text.includes('"rng"')) out.push('試合の種' + at);
+    /* 選んで出してきた子が誰かは、出てくるまで言わん。見せ合いの顔ぶれ（roster）には全員の名前があって当たり前やけん、そこだけ外して見る */
+    const shy = mt.st.mons.filter(m => m.side !== side && !m.met && mt.st.seats[m.seat].roster && !mt.over), x = shy.length ? JSON.parse(text) : {};
+    if (x.view) { x.view.seats = 0; if (x.pack) x.pack.seats = 0; const rest = JSON.stringify(x); for (const m of shy) if (new RegExp(m.name + '(?!\\d)').test(rest)) out.push('まだ出てきとらん子 ' + m.name + at); }
   }
   k.peeked = k.raw.length;
   for (const m of k.got.slice(-6)) for (const x of (m.view ? m.view.mons.map((q, i) => [q, i]) : []).concat(m.pack ? m.pack.mons.map((q, i) => [q, i]) : []))
-    if (mt.st.mons[x[1]].side !== side && (x[0].stats || x[0].per)) out.push('能力の数字 ' + x[0].name);
+    if (mt.st.mons[x[1]].side !== side && (x[0].stats || x[0].per || x[0].style)) out.push('能力の数字か育て方 ' + x[0].name);
   return [...new Set(out)];
 }
 
@@ -183,13 +202,13 @@ async function play(code, players, watchers, o) {
   const pack = all[all.length - 1].last('match', m => m.pack).pack, r = last[0];
   const sides = pack.sides.map(s => ({ name: s.name, seats: pack.seats.filter(p => p.side === s.id).map(p => ({ name: p.name, cpu: 0, mons: p.mons.map(i => ({ ...r.mons[i], look: pack.mons[i].look })) })) }));
   const re = new S.StMatch({ fmt: pack.fmt, seed: r.seed, rule: r.rule, sides }); re.start(); for (const x of r.log) re.feed(x);
-  same(re.view('all'), mt.view('all'), code + ' 結果の種と記録から、同じ試合が再生できる');
+  same(bare(re.view('all')), bare(mt.view('all')), code + ' 結果の種と記録から、同じ試合が再生できる');
   return { mt, n, r };
 }
 
 /* ---------- 画面側（src/stadium/net.js）を、ブラウザ無しで動かす ---------- */
-const till = async (f, label, ms) => { for (let i = 0; i < (ms || 6000) / 5; i++) { const v = f(); if (v) return v; await nap(5); } ok(false, label + '（待っても来ん）'); return null; };
-const FAST = 8, slips = [];                    // 画面側の時間は8倍で流す（つなぎ直しの間などを短くするため）／slips: net.js の中で転んだ記録
+const till = async (f, label) => { for (const end = performance.now() + patience(); performance.now() < end;) { const v = f(); if (v) return v; await nap(5); } ok(false, label + '（待っても来ん）'); return null; };
+const FAST = 5, slips = [];                    // 画面側の時間は5倍で流す（つなぎ直しの間などを短くするため）／slips: net.js の中で転んだ記録
 /* 1枚のタブ。sessionStorage と、画面の出し入れだけ作り物。store を渡せば「読み直した同じタブ」になる */
 function tab(o) {
   o = o || {};
@@ -201,7 +220,7 @@ function tab(o) {
     location: { protocol: 'http:', host: 'localhost:' + port, hostname: 'localhost', origin: 'http://localhost:' + port },
     sessionStorage: { getItem: x => (store.has(x) ? store.get(x) : null), setItem: (x, v) => store.set(x, String(v)), removeItem: x => store.delete(x) },
     fetch: (u, q) => fetch(new URL(u, 'http://localhost:' + port + '/'), q), performance: { now: () => performance.now() * k + slept },
-    setTimeout: (f, ms) => setTimeout(f, ms / k), setInterval: (f, ms) => setInterval(f, ms / k),
+    setTimeout: (f, ms, ...a) => setTimeout(f, ms / k, ...a), setInterval: (f, ms) => setInterval(f, ms / k),
     console: { ...console, error: (...a) => slips.push(a.map(x => (x && x.stack) || String(x)).join(' ')) }
   };
   return { ...new Function(...Object.keys(env), src + '\nreturn { StNet, StLocal };')(...Object.values(env)), doc, win, store, sleep(ms) { slept += ms; } };
@@ -224,16 +243,18 @@ function screen(ses, o) {
    ============================================================ */
 const TESTS = {
   async 'シングル：2人と観客3人で最後まで'() {
-    const [a, b, x, y, z] = await kids('あか', 'あお', 'かん1', 'かん2', 'かん3'), code = await setUp([a, b], { fmt: 'single' }, [x, y, z]);
+    const [a, b, x, y, z] = await kids('あか', 'あお', 'かん1', 'かん2', 'かん3'), code = await setUp([a, b], { fmt: 'single', show: true }, [x, y, z]);
     same(a.room.seats.map(s => s.who && s.who.name), ['あか', 'あお'], '席に2人の名前が出る');
-    ok(a.room.seats[1].team.length === 3 && a.room.seats[1].team[0].name === b.team[0].name && a.room.seats[1].team[0].cost > 0, '相手の顔ぶれ（名前・タイプ・コスト）が部屋で見える');
+    ok(a.room.seats[1].team.length === 6 && a.room.seats[1].team[0].name === b.team[0].name && a.room.seats[1].team[0].cost > 0, '相手の顔ぶれ（名前・タイプ・コスト）が部屋で見える');
+    same([...new Set(a.got.concat(x.got).filter(m => m.t === 'room').flatMap(m => m.seats.flatMap(s => (s.team || []).flatMap(q => Object.keys(q)))))].sort(), ['cost', 'name', 'types'], '部屋で見えるのはそれだけ。育て方・能力・技は、まだ誰にも言わん');
     ok(!x.raw.join('').includes('秘技'), '部屋に居るあいだ、技の名前はどこにも出ない');
     ok(await x.ask({ t: 'bet', side: 0 }) && true, '始まる前の予想は断られる');
-    a.send({ t: 'start' });
+    a.send({ t: 'start' }); await pickAll([a, b]);
     const m = await Promise.all([a, b, x, y, z].map(k => k.have('match')));
     same(m.map(q => q.me), [[0], [1], [], [], []], '動かせる席は本人にだけ付く');
     ok(m.every(q => q.live === false && q.n === 0), '最初から居る人は live でない');
     same(m[0].pack.mons.map(d => !!d.hid), [false, false, false, true, true, true], '赤の持ち物では、相手の子だけ隠れとる');
+    same(m[0].pack.mons.map(d => d.name), a.order.map(i => a.team[i].name).concat(b.team[b.order[0]].name, '？？？', '？？？'), '選んだ順に並ぶ。相手は、先頭の子のほかは誰か分からん');
     ok(m[2].pack.mons.every(d => d.hid) && JSON.stringify(m[2].pack) === JSON.stringify(m[4].pack), '観客には両方隠れとって、3人とも同じもの');
     await x.ask({ t: 'bet', side: 0 }); await y.ask({ t: 'bet', side: 1 }); await z.ask({ t: 'bet', side: 1 }); await z.ask({ t: 'bet', side: 0 });
     same((({ open, n, mine }) => ({ open, n, mine }))(y.got.findLast(q => q.t === 'bets')), { open: true, n: [2, 1], mine: 1 }, '予想の人数がみんなに見えて、気が変わったら選び直せる');
@@ -251,8 +272,8 @@ const TESTS = {
   async 'ダブル・タッグ4人・四つ巴4人'() {
     const L = await kids('いち', 'に', 'さん', 'よん', 'みるひと');
     for (const [fmt, n] of [['double', 2], ['tag', 4], ['royal', 4]]) {
-      const P = L.slice(0, n), code = await setUp(P, { fmt, mons: fmt === 'double' ? 4 : 2 }, [L[4]]);
-      P[0].send({ t: 'start' });
+      const P = L.slice(0, n), code = await setUp(P, { fmt, show: true }, [L[4]]);
+      P[0].send({ t: 'start' }); await pickAll(P);
       const m = await P[1].have('match', x => x.g.startsWith(code));
       same(m.me, [1], fmt + ' 2人目が動かすのは2番目の席');
       if (fmt === 'tag') { same(m.pack.sides.map(s => s.name), ['赤チーム', '青チーム'], 'タッグの陣営の名前'); same(m.pack.mons.map(d => !!d.hid), [0, 0, 0, 0, 1, 1, 1, 1].map(Boolean), 'タッグは相棒の手の内まで見える'); }
@@ -263,7 +284,7 @@ const TESTS = {
   },
 
   async '途中参加と、もどってきた人'() {
-    const [a, b] = await kids('あか', 'あお'), code = await setUp([a, b], { fmt: 'single' });
+    const [a, b] = await kids('あか', 'あお'), code = await setUp([a, b], { fmt: 'single', ...LONG });
     a.send({ t: 'start' });
     let c, thief;
     const { mt, n } = await play(code, [a, b], [], { stop: (n, mt) => n >= 4 && mt.st.phase === 'command' });
@@ -301,7 +322,8 @@ const TESTS = {
     const one = b.since(i1).find(x => x.t === 'batch'); ok(one && one.n === n + 1 && one.ev.length > 0 && JSON.stringify(one.view) === JSON.stringify(mt.view(1)), '1つ遅れただけなら、演出ごと届く');
     const i2 = b.got.length; b.ws.close(); await b.gone; await b.in(b.token, { g: m.g, n: n - 2 }); await b.sync();
     const lite = b.since(i2).find(x => x.t === 'match'); ok(lite && !lite.pack && lite.n === mt.n && Array.isArray(lite.fresh), '何番も遅れとったら、いまの盤だけ（絵は送り直さん）');
-    same(lite.fresh.map(f => f.m + '-' + f.i).sort(), mt.st.mons.filter(q => q.side === 0).flatMap(q => q.seen.map((s, i) => s && q.id + '-' + i).filter(Boolean)).sort(), 'その時、見のがした「初めての技」も付いてくる');
+    const bag = JSON.parse(JSON.stringify(b.got.find(x => x.t === 'match').pack)); for (const x of b.got) if (x.t === 'batch' && x.n <= n - 2) S.StMatch.reveal(bag, x.fresh);
+    S.StMatch.reveal(bag, lite.fresh); same(bag.mons.map(d => d.moves.map(v => !v.hid)), mt.pack(1).mons.map(d => d.moves.map(v => !v.hid)), 'その時、見のがした「初めての技」も付いてくる');
     const i3 = b.got.length; b.ws.close(); await b.gone; await b.in(b.token); await b.sync();
     const full = b.since(i3).find(x => x.t === 'match'); ok(full && full.pack && full.live && full.me[0] === 1, '画面を開き直した人には、絵も含めて全部');
 
@@ -312,7 +334,7 @@ const TESTS = {
   },
 
   async '時計：時間切れ・切れた人・誰も居らん時'() {
-    const [a, b] = await kids('あか', 'あお'), code = await setUp([a, b], { fmt: 'single', timer: 45, mons: 6 });
+    const [a, b] = await kids('あか', 'あお'), code = await setUp([a, b], { fmt: 'single', timer: 45, ...LONG });
     a.send({ t: 'start' });
     await Promise.all([a, b].map(k => k.have('batch', x => x.n === 1)));
     const d = room(code).duel, mt = d.mt, waits = k => k.got.filter(m => m.t === 'wait' && m.left != null && m.n === mt.n);
@@ -355,13 +377,71 @@ const TESTS = {
     clock.go(599); ok(!!room(code), '10分たつまでは部屋を残す'); clock.go(2); ok(!room(code), '全員切れたまま10分たった部屋は片付く');
   },
 
+  async '見せ合いと選出'() {
+    const [a, b, w] = await kids('あか', 'あお', 'みるひと'), all = [a, b, w], code = await setUp([a, b], { fmt: 'single', show: true }, [w]), r = room(code);
+    const now = k => k.last('pick'), names = (k, L) => L.map(i => k.team[i].name);
+    /* その人の手元に届いた物だけから分かる、出とる子の名前 */
+    const known = k => { const q = JSON.parse(JSON.stringify(k.last('match').pack)); for (const x of k.got.slice(k.base)) if (x.t === 'batch') S.StMatch.reveal(q, x.fresh); return q.mons.map(d => d.name); };
+    await a.ask({ t: 'start' }); await b.sync(); await w.sync();
+    ok(a.room.state === 'pick' && all.every(k => { const p = now(k); return p.n === 3 && p.slots === 1 && p.total === 40 && p.left === 40; }), '始めると、まず見せ合い。40秒で3体えらぶ', { state: a.room.state, n: now(a).n, left: now(a).left });
+    same(all.map(k => now(k).me), [0, 1, -1], '選べるのは席の人だけ');
+    ok([a, b].every(k => now(k).mine.length === 6 && now(k).mine.every((m, i) => m.name === k.team[i].name && m.stats && m.style && m.moves[0].name)) && now(w).mine === null, '自分の手持ちだけ、能力と技まで見える');
+    same([...new Set(all.flatMap(k => now(k).seats.flatMap(s => s.mons.flatMap(m => Object.keys(m)))))].sort(), ['cost', 'name', 'types'], '相手の札にあるのは、名前・タイプ・コストだけ');
+    const wrong = [undefined, null, 'abc', [], [0, 1], [0, 1, 2, 3], [0, 0, 1], [0, 1, 6], [0, 1, -1], [0, 1, 1.5], ['0', '1', '2'], { length: 3 }, [0, 1, null], [[0], 1, 2]], said = [];
+    for (const order of wrong) { clock.go(0.6); const e = await a.ask({ t: 'pick', order }); said.push(e && e.code === 'bad' && e.msg.includes('3体')); }
+    ok(said.every(Boolean) && !r.draft.order[0], '変な選び方は、断られて何も決まらない', said);
+    const no = await w.ask({ t: 'pick', order: [0, 1, 2] }); ok(no && no.code === 'not_yours', '観客は選べない', no);
+    for (const q of [{ t: 'start' }, { t: 'again' }, { t: 'opt', opt: { fmt: 'royal' } }, { t: 'cpu', seat: 1, level: 1 }, { t: 'ready', on: false }, { t: 'sit', seat: 1 }, { t: 'cheer', side: 0 }, { t: 'cmd', n: 1, seat: 0, cmd: {} }, { t: 'giveup', seat: 0 }]) { clock.go(0.6); const e = await a.ask(q); ok(e && e.code === 'not_now' && r.state === 'pick', '選んでいるあいだ、' + q.t + ' はできない', e); }
+
+    /* 決めた。みんなに分かるのは「どの席が決めたか」だけ */
+    const from = all.map(k => k.raw.length);
+    ok(!(await a.ask({ t: 'pick', order: [5, 3, 1] })) && !(await a.ask({ t: 'pick', order: [4, 2, 0] })), '全員がそろうまでは、選び直せる'); await b.sync(); await w.sync();
+    const told = all.flatMap((k, i) => k.raw.slice(from[i])).filter(t => !t.startsWith('{"t":"pong"'));
+    same([...new Set(told.map(t => Object.keys(JSON.parse(t)).sort().join() + JSON.stringify(JSON.parse(t).seats)))], ['left,seats,t[0]'], 'みんなに届くのは「決まった席」だけ。だれを選んだかは、どこにも入っとらん');
+    const [late] = await kids('おくれて'); await late.ask({ t: 'join', code });
+    same([now(late).me, now(late).mine, now(late).seats.map(s => s.done)], [-1, null, [true, false]], '途中から来た人にも、見せ合いが見える');
+    a.ws.close(); await a.gone; await a.in(a.token); await a.sync();
+    same([now(a).me, now(a).order, now(a).mine.length], [0, [4, 2, 0], 6], '切れて戻っても、決めた順はそのまま');
+    ok(!JSON.stringify(late.got).includes('"order":[') && !JSON.stringify(b.got).includes('"order":['), '決めた順は、本人にしか返さん');
+    await b.ask({ t: 'pick', order: [1, 0, 5] }); const mt = r.duel.mt;
+    same(mt.defs.map(d => d.name), names(a, [4, 2, 0]).concat(names(b, [1, 0, 5])), '全員そろったら、選んだ順で始まる');
+    await late.have('match'); same(late.last('match').pack.mons.map(d => d.name), [names(a, [4])[0], '？？？', '？？？', names(b, [1])[0], '？？？', '？？？'], '観客にも、控えがだれかは分からん');
+    ok(late.last('match').pack.seats.every((s, i) => s.roster.map(x => x.name).join() === [a, b][i].team.map(x => x.name).join()), '見せ合いの顔ぶれは、試合のあいだも見返せる');
+    await play(code, [a, b], [w, late]);
+    same([known(a), known(late)], [mt.defs, mt.defs].map(L => L.map(d => d.name)), '決着がついたら、出てこんかった子もだれやったか分かる');
+
+    /* 時間切れ。決めんかった席は、並べた順の先頭から */
+    const next = async () => { await a.ask({ t: 'again' }); for (const k of [a, b]) await k.ask({ t: 'ready', on: true }); const e = await a.ask({ t: 'start' }); if (e) throw new Error(e.msg); };
+    await next(); await b.ask({ t: 'pick', order: [3, 2, 1] }); await a.sync(0); clock.go(38); await a.sync(0); ok(r.state === 'pick', '40秒たつまでは待つ'); clock.go(2); await a.sync(0);
+    same([r.state].concat(r.duel ? r.duel.mt.defs.map(d => d.name) : []), ['battle'].concat(names(a, [0, 1, 2]), names(b, [3, 2, 1])), '40秒たったら始まる。決めんかった席は、先頭の3体が出る');
+    const e = await a.ask({ t: 'pick', order: [5, 4, 3] }); ok(e && e.code === 'late', '始まったあとに選んでも遅い', e);
+    const half = r.duel.mt; ok(known(w).filter(x => x === '？？？').length === 4, '始まったばかりなら、観客に見えとるのは先頭の2体だけ', known(w)); await a.ask({ t: 'giveup', seat: 0 }); await w.sync();
+    same([half.over, known(w), known(b)], [true, half.defs.map(d => d.name), half.defs.map(d => d.name)], '降参ですぐ終わっても、だれが来とったか分かる');
+    /* 誰もおらんあいだは数えん */
+    await next();
+    for (const k of [a, b, w, late]) { k.ws.close(); await k.gone; } for (let i = 0; i < 100 && [...r.people.values()].some(p => p.on); i++) await nap(5);
+    clock.go(120); ok(r.state === 'pick', '全員の線が切れとるあいだは、時間を数えない'); await a.in(a.token); await b.in(b.token); await a.sync(0); ok(now(a).left > 39, '戻ってきたら、はじめから40秒', now(a).left);
+    /* 選んどる最中に人が居らんくなったら、部屋にもどる */
+    await b.ask({ t: 'stand' }); await a.sync(); ok(r.state === 'lobby' && !r.draft && a.got.some(m => m.sys && m.text.includes('あおさんが席を立った')) && a.room.seats[0].ready && a.room.seats[1].who === null, '選んどる最中に席を立ったら、部屋にもどる。残った人の準備はそのまま', a.room.seats);
+    await a.ask({ t: 'opt', opt: { fmt: 'royal' } }); await b.ask({ t: 'sit', seat: 1 }); for (const k of [a, b]) await k.ask({ t: 'ready', on: true });
+    const roster = S.StAI.roster, asked = []; S.StAI.roster = q => { const o = roster(q); asked.push({ q, o }); return o; }; await a.ask({ t: 'start' }); S.StAI.roster = roster;
+    same([now(a).n, now(a).mine.length, now(a).seats.map(s => [s.mons.length, s.done])], [2, 3, [[3, false], [3, false], [3, true], [3, true]]], '四つ巴は3体から2体。空席のCPUは、もう決めとる');
+    ok(asked.length === 2 && asked.every((x, i) => x.o.order.length === 2 && String(r.draft.order[2 + i]) === String(x.o.order) && x.q.mine === r.draft.list[2 + i].mons && x.q.foes.length === 9 && x.q.cost === r.opt.cost), 'CPUも、相手の顔ぶれと部屋の決まりを見て自分で選ぶ', r.draft.order);
+    same([...new Set(asked.flatMap(x => x.q.foes.flatMap(f => Object.keys(f))))].sort(), ['cost', 'name', 'types'], 'CPUに見えとる物も、人と同じで名前・タイプ・コストだけ');
+    ok(r.draft.list.slice(2).some(l => l.mons.some(m => m.style)) && now(a).seats.every(s => s.mons.every(m => Object.keys(m).every(k => ['name', 'types', 'cost', 'art', 'pic'].includes(k)))), 'CPUも育てて出してくる。どう育てたかは、札には出らん', r.draft.list.slice(2).map(l => l.mons.map(m => m.style)));
+    await b.ask({ t: 'leave' }); await a.sync(); ok(r.state === 'lobby' && a.room.seats.slice(1).every(s => !s.who && s.cpu === null), '選んどる最中に部屋を出たら、部屋にもどる。空席を埋めとったCPUも帰る', a.room.seats);
+    /* 1体しか持っとらん人には、足りんぶんを貸す */
+    await a.ask({ t: 'opt', opt: { fmt: 'double' } }); await a.ask({ t: 'team', mons: a.team.slice(0, 1) }); await a.ask({ t: 'start' });
+    ok(now(a).slots === 2 && now(a).mine.length === 4 && now(a).mine[0].name === a.team[0].name && now(a).seats[1].mons.length === 6, '1体しか連れてこんかった人には、足りんぶんを貸す', now(a).mine.map(m => m.name));
+  },
+
   async 'CPUどうしの観戦会'() {
     const [a, b] = await kids('あか', 'みるひと'), r = a.next('room'); a.send({ t: 'make', opt: { fmt: 'royal' } }); const code = (await r).code;
     await b.ask({ t: 'join', code });
     for (let i = 0; i < 4; i++) await a.ask({ t: 'cpu', seat: i, level: i });
     await a.ask({ t: 'start' });
     const m = a.got.find(x => x.t === 'match'), mt = room(code).duel.mt;
-    ok(m && m.pack.mons.every(d => !d.hid && d.stats), 'CPUどうしなら、手の内は全部見える');
+    ok(m && m.pack.mons.every(d => !d.hid && d.stats) && !a.got.some(x => x.t === 'pick'), 'CPUどうしなら、見せ合いは飛ばして、手の内も全部見える');
     ok(m.pack.seats.every((s, i) => s.cpu === i && /^CPU\d（.+）$/.test(s.name)), 'CPUの名前と強さ', m.pack.seats.map(s => s.name));
     for (const k of [a, b]) k.send({ t: 'seen', n: 1 }); await a.sync(); await b.sync(); clock.go(5); ok(mt.n === 1, '予想がそろうまで少し待つ');
     await a.ask({ t: 'bet', side: 0 }); await b.ask({ t: 'bet', side: 2 }); clock.go(1); ok(mt.n === 2, '全員が予想したら始まる');
@@ -573,22 +653,33 @@ const TESTS = {
     ok(x.raw.filter(t => t.includes(one)).length === 1, '絵は試合のはじめに1回だけ');
     const line = '1人が受けとる量: 部屋 ' + KB(lobby) + 'KB ＋ 持ち物 ' + KB(card) + 'KB ＋ ' + n + '回ぶん ' + KB(x.bytes - lobby - card) + 'KB ＝ ' + KB(x.bytes) + 'KB（1人が送る四皇モン4体 ' + KB(up) + 'KB）';
     notes.push(line); ok(x.bytes < 3 * 1024 * 1024 && x.bytes - lobby - card < 1024 * 1024, '1試合で3MBまで、演出だけなら1MBまで', line);
+    /* 見せ合いのある試合。12体ぶんの顔ぶれが付いてくるけん、いちばん重い */
+    await a.ask({ t: 'again' }); await a.ask({ t: 'opt', opt: { fmt: 'single', show: true } });
+    for (const k of [a, b]) { k.team = Array.from({ length: 6 }, fat); await k.ask({ t: 'team', mons: k.team }); await k.ask({ t: 'ready', on: true }); }
+    await x.sync(); const at = L.map(k => k.raw.length), was = x.bytes, size = (k, i, t) => k.raw.slice(at[i]).filter(q => q.startsWith('{"t":"' + t + '"')).reduce((n, q) => n + Buffer.byteLength(q), 0);
+    a.send({ t: 'start' }); await pickAll([a, b]); await x.have('match'); const pic = b.team[b.order[0]].look.images.back;      // 青の先頭の子。見せ合いの顔ぶれと試合の持ち物の、両方に出てくる
+    ok(!a.raw.slice(at[0]).filter(q => q.startsWith('{"t":"pick')).some(q => q.includes('data:image')), '見せ合いの知らせにも、絵は入れない（顔は部屋で配ってある）');
+    for (const k of L) k.peeked = k.raw.length;
+    await play(code, [a, b], [x, y]); ok([a, b, x].every((k, i) => k.raw.slice(at[i]).filter(q => q.includes(pic)).length === 1 && k.raw.slice(at[i]).find(q => q.includes(pic)).split(pic).length === 2), '見せ合いのある試合でも、同じ絵を2回は送らない');
+    notes.push('見せ合いのある試合（12体の顔ぶれ）: 戦う人へ 見せ合い ' + KB(size(a, 0, 'pick')) + 'KB ＋ 持ち物 ' + KB(size(a, 0, 'match')) + 'KB、観客へ 持ち物 ' + KB(size(x, 2, 'match')) + 'KB、観客の合計 ' + KB(x.bytes - was) + 'KB');
+    ok(x.bytes - was < 3 * 1024 * 1024, '見せ合いのある試合も、3MBまで', KB(x.bytes - was));
   },
 
   async '画面側（net.js）：1試合まるごと'() {
     /* ここは本物の時間で遊ぶ。サーバーの時計も、2倍で一緒に進めておく（止めたままやと、手の頻度の上限に当たる） */
     const flow = setInterval(() => clock.go(0.05), 25);
     const T = [tab(), tab(), tab()], [A1, B1, C1] = T.map(t => t.StNet.open()), scr = [];
+    A1.on('batch', () => clock.go(0.5));           // 人が1手に使う時間。これが無いと、速い Node で長い試合になった時に、手の頻度の上限へ当たる
     [A1, B1].forEach((k, i) => { k.hello(['あか', 'あお'][i]); k.on('match', ses => { scr[i] = screen(ses, { slow: i ? 60 : 5 }); }); });
     ok((await T[0].StNet.info()).ok === true, 'サーバーから配られた画面だと分かる');
 
     /* 部屋 */
-    A1.make({ fmt: 'single' }); await till(() => A1.room, '部屋ができる');
+    A1.make({ fmt: 'single', ...LONG }); await till(() => A1.room, '部屋ができる'); ok(A1.room.opt.show === true, 'ふつうの部屋には、見せ合いがある');
     const code = A1.room.code;
     B1.join(code.toLowerCase()); await till(() => B1.room, '部屋に入る');
     ok((await T[0].StNet.invite(code)).endsWith('?room=' + code) && (await T[0].StNet.invite(code, { tv: true })).endsWith('&tv=1'), '友達に見せる住所');
-    const pic = 'data:image/webp;base64,' + 'QUJD'.repeat(50), t0 = team(3); t0[0].look.images = { normal: pic };
-    A1.sit(0); A1.team(t0); A1.ready(true); B1.sit(1); B1.team(team(3)); B1.ready(true);
+    const pic = 'data:image/webp;base64,' + 'QUJD'.repeat(50), t0 = team(6, true); t0[0].look.images = { normal: pic };
+    A1.sit(0); A1.team(t0); A1.ready(true); B1.sit(1); B1.team(team(6, true)); B1.ready(true);
     await till(() => A1.room.seats.every(s => s.ready), '準備ができる');
     ok(A1.seat === 0 && A1.isHost && B1.seat === 1 && !B1.isHost && B1.room.people.find(p => p.you).name === 'あお', '席・部屋主・自分の印');
     const look = B1.room.seats[0].team[0].look;
@@ -597,11 +688,30 @@ const TESTS = {
 
     /* 試合 */
     const pass = []; for (const k of ['batch', 'wait']) A1.on(k, m => pass.push(k + m.n));
-    A1.start(); await till(() => scr[0] && scr[1] && scr[1].batches.length, '試合が始まる'); await till(() => pass.includes('wait1'), '番を待つ知らせ'); ok(pass[0] === 'batch1', '部屋の画面からも、試合の進みぐあいを聞ける', pass);
+    const heard = []; for (const [i, k] of [A1, B1].entries()) for (const t of ['pick', 'picked']) k.on(t, m => heard.push(i + t + (m.seats[0].seat === undefined ? m.seats : '')));
+    A1.start(); await till(() => A1.picking && B1.picking, '見せ合いになる');
+    const p = B1.picking; ok(p.seats[0].mons[0].look.images.normal === pic && p.seats[0].mons.every(x => x.hid && !x.moves.length) && p.mine.length === 6 && p.mine[0].moves[0].fx, '相手の札には顔だけ、自分の手持ちは中身まで');
+    ok(p.left > 0 && p.left <= p.total && A1.session === null, '残り秒が読める。まだ試合は無い', p.left);
+    A1.pick([0, 4, 2]); same([A1.picking.order, p.order], [[0, 4, 2], null], '自分が決めた順は、画面を作り直しても読める'); await till(() => p.seats[0].done, '相手が決めたと分かる'); ok(!p.seats[1].done && B1.picking === p, '決めた席だけに印が付く');
+    let no = null; const off = B1.on('err', e => { no = e; }); B1.pick([5, 1]); await till(() => no, '断られる'); off(); ok(no.re === 'pick' && !room(code).draft.order[1] && p.order === null, '数の足りん選び方は通らん。まだ決めとらん扱いにもどる', no);
+    B1.pick([5, 1, 3]); await till(() => scr[0] && scr[1] && scr[1].batches.length, '試合が始まる'); await till(() => pass.includes('wait1'), '番を待つ知らせ'); ok(pass[0] === 'batch1', '部屋の画面からも、試合の進みぐあいを聞ける', pass);
+    same(heard, ['0pick', '1pick', '0picked0', '1picked0'], '見せ合いの知らせは、始まりと、だれかが決めた時'); ok(A1.picking === null && B1.picking === null, '始まったら、見せ合いは片付く');
+    same([scr[0].ses.pack.seats[0].roster.length, scr[1].ses.pack.mons[0].look.images.normal, scr[0].ses.pack.mons[3].name], [6, pic, B1.room.seats[1].team[5].name], '選んだ子が、選んだ順で出てくる。絵も付いとる');
     const mt = room(code).duel.mt, keep = scr[1].ses, line = name => [...A.arena.links].find(l => l.who && l.who.name === name).conn;
     ok(A1.session === scr[0].ses && keep.kind === 'net' && keep.pack.mons[0].hid && !keep.pack.mons[3].hid, 'session が出て、相手の子は隠れとる');
     C1.hello('あとから'); C1.on('match', ses => { scr[2] = screen(ses); });
     await till(() => mt.n >= 3 || mt.over, '3番目まで進む'); C1.join(code);
+
+    /* 決める・やめるの連打。多すぎて断られた手も、消えずにひと呼吸おいてもう一度出る（赤の手は、そのあいだ止めておく） */
+    const first = scr[0].ses, go = first.submit; let hold = null;
+    first.submit = (seat, cmd) => { if (mt.needs().length < 2) return go(seat, cmd); hold = () => go(seat, cmd); return { ok: true }; };
+    await till(() => hold && mt.cmds[1], '青だけが決めた'); const mine = mt.cmds[1], at = mt.n;
+    for (let i = 0; i < 14; i++) { keep.undo(1); keep.submit(1, mine); }
+    await till(() => scr[1].errs.length, '連打は断られる'); ok(scr[1].errs.every(e => e.startsWith('slow')), '連打しすぎると、手が断られる', scr[1].errs);
+    await till(() => !mt.waiting().includes(1), '断られた手も、あとで届く'); ok(mt.n === at && !scr[0].batches.some(b => b.auto), '時間切れにならずに届いた');
+    const gate = room(code).people.get(B1.id).gate; for (const k of ['undo', 'scold']) { gate.pass(clock.now(), k); gate.b.get(k).left = 0; }      // 断りの返事も、もう使い切っとる時
+    keep.undo(1); await till(() => mt.waiting().includes(1), '断られた「やめる」も、あとで届く'); keep.submit(1, mine); await till(() => !mt.waiting().includes(1), '決め直せる');
+    first.submit = go; hold(); scr[1].errs.length = 0;
 
     /* 青が手を出したその瞬間に線が切れる。出したはずの手は、つながった時にもう一度出る */
     let lost = 0; B1.on('close', () => { lost++; });
@@ -622,7 +732,7 @@ const TESTS = {
     await till(() => A1.online, '赤もつながる'); ok(A1.session === red, '赤も同じ試合へ戻る');
 
     /* 終わりまで */
-    await till(() => mt.over, '最後まで進む', 15000); await till(() => scr.every(s => s.over), '全員の画面に終わりが届く');
+    await till(() => mt.over, '最後まで進む'); await till(() => scr.every(s => s.over), '全員の画面に終わりが届く');
     ok(scr.every(s => !s.errs.filter(e => !/^(offline|late)/.test(e)).length), '画面に変な知らせは出とらん', scr.map(s => s.errs));
     same(scr.map(s => JSON.stringify(s.ses.view) === JSON.stringify(mt.view(s.ses.me[0]))), [true, true, true], '3人とも、最後の盤が審判と同じ');
     ok(scr.every(s => s.batches.every((b, i, L) => !i || b.n > L[i - 1].n)), '届いた番号は、重なりも戻りもない');
@@ -630,7 +740,7 @@ const TESTS = {
       const R = T[2].StLocal.replay(scr[2].over.replay, {});
       R.on('batch', b => setTimeout(() => R.seen(b.n), 0)); R.on('over', () => y(R)); R.start();
     });
-    same(end.view, mt.view('all'), '途中から来た人の手元でも、リプレイが最後まで同じになる');
+    same(bare(end.view), bare(mt.view('all')), '途中から来た人の手元でも、リプレイが最後まで同じになる');
     ok(end.pack.mons.every(d => !d.hid && d.stats && d.moves.every(m => m.fx)) && end.pack.mons[0].look.images.normal === pic, 'リプレイの持ち物は、隠れとらんし絵もある');
 
     /* 画面を作り直す・部屋にもどる・ページを読み直す・同じ証で2枚目 */
@@ -658,18 +768,26 @@ const TESTS = {
     const freeze = () => { for (const x of pipes) { x.c.unpipe(x.s); x.s.unpipe(x.c); } };
     await new Promise(y => pipe.listen(0, y));
     const t = tab({ port: pipe.address().port }), P = t.StNet.open(), [b] = await kids('あお'); let scr = null;
-    P.hello('スマホ'); P.make({}); await till(() => P.room, '部屋ができる'); P.sit(0); P.team(team(3)); P.on('match', ses => { scr = screen(ses, { idle: true }); });
-    await b.ask({ t: 'join', code: P.room.code }); for (const m of [{ t: 'sit', seat: 1 }, { t: 'team', mons: team(3) }, { t: 'ready' }]) await b.ask(m);
-    P.start(); await till(() => scr && scr.n === 1, '試合が始まる');
+    P.hello('スマホ'); P.make(LONG); await till(() => P.room, '部屋ができる'); P.sit(0); P.team(team(6, true)); P.on('match', ses => { scr = screen(ses, { idle: true }); });
+    await b.ask({ t: 'join', code: P.room.code }); for (const m of [{ t: 'sit', seat: 1 }, { t: 'team', mons: team(6, true) }, { t: 'ready' }]) await b.ask(m);
+    /* 「この順で出す」を押したその瞬間に、線が死んどった。つながった時に、もう1回出る */
+    const told = []; for (const k of ['pick', 'picked']) P.on(k, () => told.push(k));
+    P.start(); await till(() => P.picking, '見せ合いになる'); const desk = P.picking; freeze(); P.pick([3, 1, 0]); for (const x of pipes) x.c.destroy();
+    await till(() => !P.online, '切れる'); await till(() => P.online && room(P.room.code).draft.order[0], '選んだ順が、つながった時に届く'); same(room(P.room.code).draft.order[0], [3, 1, 0], '見せ合いで決めた直後に切れても、決めた順のまま');
+    ok(P.picking === desk && String(desk.order) === '3,1,0' && told.filter(k => k === 'pick').length === 1 && told.includes('picked'), 'つなぎ直しても同じ卓のまま。作り直させたら、選びかけが消える', told);
+    freeze(); P.pick([2, 0, 1]); for (const x of pipes) x.c.destroy(); await till(() => !P.online, '切れる'); await till(() => P.online && P.picking, 'つなぎ直す'); await nap(40);
+    same([room(P.room.code).draft.order[0], P.picking.order], [[2, 0, 1], [2, 0, 1]], '選び直した直後に切れても、画面と審判が食い違わん'); await b.ask({ t: 'pick', order: [2, 4, 5] }); await till(() => scr && scr.n === 1, '試合が始まる');
     const ses = scr.ses, code = P.room.code, d = room(code).duel, mt = d.mt, go = async () => { const n = mt.n; if (mt.waiting().includes(1)) await b.ask({ t: 'cmd', n, seat: 1, cmd: choose(mt.view(1), 1, n) }); clock.go(80); await b.have('batch', x => x.n > n); };
 
-    freeze(); t.doc.hidden = true; await go(); await go(); await go();
+    freeze(); t.doc.hidden = true; await b.ask({ t: 'cmd', n: 1, seat: 1, cmd: { slots: { 0: { a: 'switch', m: 4 } } } }); await go(); await go(); await go();
     ok(ses.n === 1 && P.online && mt.n >= 4, '寝とるあいだに、試合は何番も先へ進んだ（手元はまだ気づいとらん）', { 手元: ses.n, サーバー: mt.n });
     t.sleep(60000); t.doc.hidden = false; t.doc.dispatchEvent(new Event('visibilitychange'));
     await till(() => ses.n === mt.n && P.online, '画面を戻したら、いまの盤に追いつく');
     ok(P.session === ses && scr.batches.length === 2 && scr.batches[1].sync === true && scr.batches[1].ev.length === 0, '間の演出は飛ばして、同じ session で続く', scr.batches.map(x => x.n));
     same(ses.view, mt.view(0), '追いついた盤は審判と同じ');
     ok(ses.pack.mons.slice(3).every((q, i) => q.moves.every((v, k) => !v.hid === mt.st.mons[3 + i].seen[k])), '見のがした技も、持ち物に書き足されとる');
+    const line = x => (x && typeof x === 'object' ? Array.isArray(x) ? x.map(line) : Object.fromEntries(Object.keys(x).sort().map(k => [k, line(x[k])])) : x);
+    ok(mt.st.mons[4].met && ses.pack.mons[4].name === mt.defs[4].name, '寝とるあいだに出てきた相手も、だれか分かる', ses.pack.mons[4].name); same(line(ses.pack), line(JSON.parse(JSON.stringify(mt.pack(0)))), '追いついた持ち物は、審判が渡すはずの物とまったく同じ');
     d.strike[0] = 3; t.doc.dispatchEvent(new Event('visibilitychange'));
     ok(await till(() => d.strike[0] === 0, '画面に戻った知らせ'), '時間切れが続いとった人が画面に戻ったら、持ち時間が元の長さになる');
     t.doc.hidden = true; await go(); ok(await till(() => ses.n === mt.n && d.seen.get(P.id) === mt.n, '隠れとる画面からの「見終わった」'), '画面が隠れとる人は、見終わるのを待たせん'); t.doc.hidden = false;
@@ -716,6 +834,9 @@ const TESTS = {
     for (const k of [a, b]) await k.ask({ t: 'cmd', n: 1, seat: k.seat, cmd: { slots: { 0: { a: 'hold' } } } });
     await a.sync(); const r = a.got.findLast(m => m.t === 'result'); ok(r && r.win === -1 && warned === 1 && a.got.some(m => m.sys && m.text.includes('引き分け')), '審判が転んだら引き分けにして、みんなに言う', r && { win: r.win, why: r.why });
     A.arena.onError = was; void real; ok(!(await a.ask({ t: 'again' })) && a.room.state === 'lobby', 'その部屋でまた遊べる');
+    /* 始められんかった時も、部屋が「選んどる最中」のまま固まらん */
+    const M = S.StMatch; A.arena.onError = () => { warned++; }; S.StMatch = class { constructor() { throw new Error('わざと'); } }; for (const k of [a, b]) await k.ask({ t: 'ready', on: true });
+    await a.ask({ t: 'start' }); S.StMatch = M; A.arena.onError = was; ok(a.room.state === 'lobby' && warned === 2 && a.got.some(m => m.sys && m.text.includes('始められませんでした')), '始められんかったら、部屋にもどってそう言う', a.room.state);
     for (const k of [a, b]) await k.ask({ t: 'ready', on: true }); ok(!(await a.ask({ t: 'start' })) && room(code).duel.mt.n === 1, '次の試合も始まる');
   }
 };
@@ -726,18 +847,20 @@ const TESTS = {
 (async () => {
   const t0 = Date.now(), want = process.argv.slice(2);
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stadium-net-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));      // 途中で止められた時も、作り物の置き場を残さん
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(1));
   fs.mkdirSync(path.join(dir, 'dist')); fs.writeFileSync(path.join(dir, 'dist', 'shioumon_stadium.html'), '<!DOCTYPE html><title>ここが画面</title>'); fs.writeFileSync(path.join(dir, 'secret.txt'), 'ひみつの中身');
   try { fs.symlinkSync(path.join(dir, 'secret.txt'), path.join(dir, 'dist', 'link.txt')); } catch (e) { /* Windows では権限が要る。無ければ「無いファイル」として通る */ }
   clock = new Clock();
   const warns = [], logs = [];
-  A = await startArena({ port: 0, clock, dist: path.join(dir, 'dist'), log: m => logs.push(m), warn: m => warns.push(m), wsOptions: { maxPerIp: 400, maxClients: 400 } });
+  A = await startArena({ port: 0, clock, seed: () => (Math.imul(++dice, 2654435761) >>> 0) || 1, dist: path.join(dir, 'dist'), log: m => logs.push(m), warn: m => warns.push(m), wsOptions: { maxPerIp: 400, maxClients: 400 } });
   S = A.S; PORT = A.port;
 
   for (const [name, fn] of Object.entries(TESTS)) {
     if (want.length && !want.some(w => name.includes(w))) continue;
     const t = Date.now(), g = good, b = bad.length;
     let k = 0;
-    try { await Promise.race([fn(), new Promise((y, n) => { k = setTimeout(() => n(new Error('40秒たっても終わらん')), 40000); })]); } catch (e) { ok(false, name + ' が途中で止まった', e.stack); }
+    try { await Promise.race([fn(), new Promise((y, n) => { k = setTimeout(() => n(new Error('60秒たっても終わらん')), 60000); })]); } catch (e) { ok(false, name + ' が途中で止まった', e.stack); }
     clearTimeout(k); await allOut().catch(() => {});
     for (let i = 0; i < 100 && A.arena.links.size; i++) await nap(5);
     clock.go(601); if (A.arena.rooms.size) ok(false, name + ' のあとに部屋が残っとる', [...A.arena.rooms.keys()]);
@@ -758,7 +881,6 @@ const TESTS = {
   ok(await new Promise(y => { const s = net.createServer().listen(PORT, () => s.close(() => y(true))).on('error', () => y(false)); }), '同じポートがすぐ空く');
   ok(warns.length === 0, 'サーバーの中で、思わぬ失敗は1つも起きとらん', warns.slice(0, 4)); ok(slips.length === 0, '画面側の中でも転んどらん', slips.slice(0, 4));
   ok(!logs.concat(warns).some(m => /あか|あお|かん|みる|秘技|連打|127\.0|::1|token/.test(m)), '端末のログに、名前・コメント・住所は出とらん', logs.slice(0, 5));
-  fs.rmSync(dir, { recursive: true, force: true });
 
   for (const n of notes) console.log('      ' + n);
   console.log((bad.length ? 'NG: ' + bad.length + '件 落ちた（' + good + '件 は通った）' : 'OK: ' + good + '件 ぜんぶ通った') + '  ' + ((Date.now() - t0) / 1000).toFixed(1) + '秒');

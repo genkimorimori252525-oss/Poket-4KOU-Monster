@@ -24,10 +24,13 @@ const StUIPick = (() => {
   const more = def => sheet({ title: 'くわしく', body: monInfo(def) });
 
   /* o = { n:出す数, slots:場に並ぶ数, mine:{name, side, mons:[MonDef], note}|null（観客）,
-           others:[{name, side, say, mate, mons:[見える分だけの MonDef], state}], ok(order) }
-     → { el, order, tick(dt), left(秒, 全部で), state(i, 文字), done(文字), key(e) } */
+           others:[{name, side, say, mate, mons:[見える分だけの MonDef], state}], ok(order),
+           order:[もう決めてあった順]（通信で読み直した時に、選んだ印を戻す） }
+     → { el, order, full, left(秒, 全部で), state(i, 文字), done(文字), key(e) }
+     full … 選びかけの後ろに、残りをチームの先頭から足した順。時間切れの直前に送れば、選んだ所までは生きる */
   function board(o) {
-    const M = o.mine, n = M ? Math.min(o.n, M.mons.length) : 0, picks = [], cards = [], states = [];
+    const M = o.mine, n = M ? Math.min(o.n, M.mons.length) : 0, picks = M ? (o.order || []).slice(0, n) : [], cards = [], states = [];
+    const full = () => picks.concat(M.mons.map((_, i) => i).filter(i => !picks.includes(i))).slice(0, n);
     let locked = false;
     const foot = el('div.pk-foot'), clock = el('div.pk-clock', { hidden: true }, el('i')), hint = el('div.small.dim.center.pk-hint');
 
@@ -47,7 +50,7 @@ const StUIPick = (() => {
       if (locked) return;
       fill(foot, picks.length ? btn('えらび直す', () => { picks.length = 0; draw(); }, { cls: 'ghost' }) : null,
         picks.length ? btn(all ? 'これで行く！' : 'あと' + (n - picks.length) + '体', () => send(picks.slice()), { cls: 'main big grow', disabled: !all, snd: 'ui_order' })
-          : btn('いつもの順で行く', () => send(M.mons.map((_, i) => i).slice(0, n)), { cls: 'main big grow', sub: 'チームの先頭から' + n + '体', snd: 'ui_order' }));
+          : btn('いつもの順で行く', () => send(full()), { cls: 'main big grow', sub: 'チームの先頭から' + n + '体', snd: 'ui_order' }));
     }
     function tap(i) {
       if (locked) return;
@@ -73,7 +76,7 @@ const StUIPick = (() => {
     if (M) draw();
 
     return {
-      el: box, get order() { return picks.slice(); }, done, state: (i, t) => { if (states[i]) states[i].textContent = t || ''; },
+      el: box, get order() { return picks.slice(); }, get full() { return M ? full() : []; }, done, state: (i, t) => { if (states[i]) states[i].textContent = t || ''; },
       /* 残り時間（みんなで遊ぶ時だけ）。5秒を切ったら赤くなる */
       left(sec, all) { clock.hidden = sec == null; if (sec == null) return; clock.firstChild.style.width = Math.max(0, Math.min(100, sec / all * 100)) + '%'; clock.classList.toggle('hurry', sec <= 5); clock.title = 'のこり' + Math.ceil(sec) + '秒'; },
       key(e) {

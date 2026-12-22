@@ -30,6 +30,13 @@ const TIME = {                 // ぜんぶ秒
 const STRIKES = 3;             // 続けてこれだけ時間切れになったら「居らん人」とみなす
 const CHEER_MAX = 9999999;
 
+/* 同じ絵を2回書かん。選んで出した子の絵は、見せ合いの顔ぶれと試合の持ち物の両方に出てくる。
+   絵は looks にまとめて、ほかの所には番号だけ書く（net.js が元の形へ戻す） */
+function bind(pack) {
+  const looks = [], at = new Map(), no = k => { if (!at.has(k)) at.set(k, looks.push(k) - 1); return at.get(k); };
+  return { ...pack, looks, seats: pack.seats.map(s => ({ ...s, roster: s.roster ? s.roster.map(r => ({ ...r, look: no(r.look) })) : null })), mons: pack.mons.map(d => ({ ...d, look: no(d.look) })) };
+}
+
 class Duel {
   /* o = { S, clock, house, game, fmt, rule, sides, seed, timer, info, who:[席ごとの人のid|null] } */
   constructor(o) {
@@ -46,6 +53,7 @@ class Duel {
     this.asleep = false; this.autos = []; this.thought = {};
     this.pon = null; this.ponAt = 0; this.rang = false;  // CPUの考えごと（null＝もう決まっとる）／つぎに続きを考える時刻
     this.last = null; this.late = []; this.over = false; this.result = null;      // last＝いちばん新しい1回ぶん、late＝その中で時間切れやった席
+    this.news = [];                                      // これまでに見えた物 [{n, f}]（初めて使われた技・初めて出てきた子）。途中で抜けとった人に、あとから渡す
     this.bets = new Map(); this.betOpen = true;
     this.cheers = o.sides.map(() => 0); this.cheerDue = 0; this.cheerBy = [];
   }
@@ -74,11 +82,11 @@ class Duel {
     }
   }
   batch(e) { return { t: 'batch', ...this.mt.batchFor(this.last, e), auto: this.late.length ? this.late : undefined }; }
-  /* 試合の持ち物。light なら絵の入った pack は抜いて、これまでに見えた技だけ渡す（絵はもう持っとる人へ） */
-  card(e, me, light) {
+  /* 試合の持ち物。from（画面がもう持っとる番号）があれば、絵の入った pack は抜いて、そのあとに見えた物だけ渡す */
+  card(e, me, from) {
     const mt = this.mt, x = { t: 'match', g: this.game, n: mt.n, live: mt.n > 0, me, info: this.info, view: mt.view(e) };
-    if (light) x.fresh = mt.st.mons.flatMap(m => (mt.dark(e, m.id) ? m.seen.map((s, i) => s && { m: m.id, i, def: mt.defs[m.id].moves[i] }).filter(Boolean) : []));
-    else x.pack = mt.pack(e);
+    if (from != null) x.fresh = mt.batchFor({ n: mt.n, ev: [], think: null, fresh: this.news.filter(q => q.n > from).map(q => q.f) }, e).fresh;
+    else x.pack = bind(mt.pack(e));
     return x;
   }
 
@@ -90,10 +98,10 @@ class Duel {
   }
   /* 途中から来た人・戻ってきた人へ。has = その人の画面がもう持っとる {g:試合の番号, n:何番目まで届いた} */
   greet(id, has) {
-    const same = !!has && has.g === this.game, n = this.mt.n, me = this.me(id), e = this.eye(id);
-    if (same && has.n === n) { /* もう追いついとる */ }
-    else if (same && has.n === n - 1) this.house.tell(id, this.batch(e));      // 1つ遅れただけなら、演出ごと見せられる
-    else this.house.tell(id, this.card(e, me, same));
+    const same = !!has && has.g === this.game, from = same ? index(has.n, this.mt.n + 1) : null, me = this.me(id), e = this.eye(id);
+    if (same && from === this.mt.n) { /* もう追いついとる */ }
+    else if (same && from === this.mt.n - 1) this.house.tell(id, this.batch(e));      // 1つ遅れただけなら、演出ごと見せられる
+    else this.house.tell(id, this.card(e, me, from));
     if (same) this.house.tell(id, { t: 'me', me });
     this.house.tell(id, this.betsFor(id));
     if (this.cheers.some(Boolean)) this.house.tell(id, { t: 'cheer', side: -1, n: this.cheers, by: '' });
@@ -196,6 +204,7 @@ class Duel {
   }
   push(b, autos) {
     this.last = b; this.late = autos;
+    for (const f of b.fresh || []) this.news.push({ n: b.n, f });
     this.autos = []; this.thought = {};                // 誰かの降参で入力がまるごと流れた時は、ここで一緒に捨てる
     this.asked = this.clock.now(); this.at = -1; this.first = 0;
     this.pon = this.mt.needs().some(s => !this.human(s)) ? this.mt.ponder() : null; this.ponAt = this.asked + TIME.breath * 1000;
@@ -216,10 +225,12 @@ class Duel {
     if (this.over) return;
     this.house.crash(e);
     const st = this.mt.st, log = this.mt.log;
+    let shy = [];                                      // 最後まで出てこんかった子。決着がついたら、だれやったか言う
+    try { shy = this.mt.pack().mons.map((d, i) => (d.anon ? [i, -1] : null)).filter(Boolean); } catch (x) { /* そこまで壊れとるなら、？？？のままでよい */ }
     if (log.length && log[log.length - 1].n === this.mt.n) log.pop();        // 転んだ手は記録から抜く。残すとリプレイも同じ所で転ぶ
     st.phase = 'over'; st.winner = -1; st.why = 'broken';
     this.house.notice('試合の途中で問題が起きたため、引き分けになりました');
-    this.push({ n: ++this.mt.n, ev: [], think: null, fresh: [] }, []);
+    this.push({ n: ++this.mt.n, ev: [], think: null, fresh: shy }, []);
   }
 
   /* ---------- 人からの入力 ---------- */
