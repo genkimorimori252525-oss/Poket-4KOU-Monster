@@ -90,14 +90,15 @@ function secrets() {
     /* 1台を渡しあう時は、いま盤を開いとる人だけが「自分」。渡しとる間と絵が流れとる間は、だれのものも見せたらいかん */
     const hot = new Set(W.session.me.map(i => st.seats[i].side)).size > 1, me = !hot ? W.session.me : c.state && c.state.cmd ? [c.state.cmd.seat] : [];
     const sides = new Set(me.map(i => st.seats[i].side)), foe = st.mons.filter(m => !sides.has(m.side)), own = st.mons.filter(m => sides.has(m.side));
-    const text = box.innerText + '\n' + [...document.querySelectorAll('.sheet')].map(e => e.innerText).join('\n'), all = text + '\n' + (hot ? '' : [...W.nums].join('\n')); if (hot) W.nums.clear();
+    const text = box.innerText + '\n' + [...document.querySelectorAll('.sheet')].map(e => e.innerText).join('\n'), closed = hot && !me.length, nums = !hot || closed && P.closed ? [...W.nums] : [], all = text + '\n' + nums.join('\n');
+    if (hot) { P.closed = closed; W.nums.clear(); }                  // 前に見た時から盤が閉じっぱなしなら、その間に絵が描いた数も調べる
     /* 使うとらん技。同じ技を、もう見せた子や自分の子が持っとったら、その名前は出てよい */
     const known = new Set(own.flatMap(m => m.moves.map(x => x.name)).concat(foe.flatMap(m => m.moves.filter((x, i) => m.seen[i]).map(x => x.name))));
     for (const m of foe) m.moves.forEach((x, i) => { if (!m.seen[i] && !known.has(x.name) && all.includes(x.name)) bad.add('使うとらん技「' + x.name + '」が見えとる'); });
     /* 体力の数。「いま/満タン」の形で出てよいのは自分の子だけ */
     const max = new Set(own.map(m => m.maxHp));
     for (const x of all.matchAll(/(\d+)\s*\/\s*(\d+)/g)) if (+x[2] > 20 && !max.has(+x[2])) bad.add('相手の体力の数らしきもの「' + x[0] + '」');
-    for (const n of W.nums) if (/%/.test(n)) bad.add('体力が割合の数字で出とる「' + n + '」');
+    for (const n of nums) if (/%/.test(n)) bad.add('体力が割合の数字で出とる「' + n + '」');
     /* お助け表示 */
     const h = all.match(/速い順|動く順|行動順|素早さ順|先に動く子|見込み|確定\d|乱数\d|効果は|ばつぐん|いまひとつ/); if (h) bad.add('お助け表示「' + h[0] + '」');
     P.bad = [...bad];

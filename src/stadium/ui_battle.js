@@ -259,7 +259,7 @@ const StUIBattle = (() => {
       const need = StEngine.needs(view).filter(i => S.me.includes(i) && sentN[i] !== shownN);
       if (!player) { watch(); return; }
       /* 出し終わった直後は、すぐ結果が届くことが多い。「待っています」は、ほんとに待つ時だけ出す */
-      if (!need.length) { clearTimeout(waitT); cmdBox.classList.add('busy'); cmdBox.inert = true; waitT = setTimeout(() => { if (!dead && !playing && !over && !cmd) waiting(); }, 260); return; }
+      if (!need.length) { if (hot) together(); clearTimeout(waitT); cmdBox.classList.add('busy'); cmdBox.inert = true; waitT = setTimeout(() => { if (!dead && !playing && !over && !cmd) waiting(); }, 260); return; }
       if (autoAll) { need.forEach(auto); return; }
       const seat = need[0];
       if (hot && handed !== seat) { handover(seat); return; }
@@ -268,10 +268,15 @@ const StUIBattle = (() => {
     /* 1台を渡し合う時：次の人が見る前に、前の人の手を隠す */
     function handover(seat) {
       const p = P.seats[seat];
-      wakeBoard();
+      wakeBoard(); stage.set(view);                                  // 前の人の目のまま渡すと、前の人の子の体力の数が見えてしまう
       stage.say((p.name || SIDE[p.side].jp) + 'さんの　番です');
       fill(cmdBox, el('div.bt-hand', { style: { '--c': StKit.sideCol(p.side) } }, el('div.big', null, (p.name || SIDE[p.side].jp + 'の人') + ' の番'), el('p.small.dim', null, '端末を渡してください。前の人が選んだ手は見えません'),
         btn('わたしが ' + (p.name || SIDE[p.side].jp) + ' です', () => { handed = seat; stage.pov = p.side; begin(seat); }, { cls: 'big main', snd: 'ui_order' })));
+    }
+    /* 全員の手がそろった。ここからは同じ画面をいっしょに見るけん、最後の人の盤を伏せる（うすく残すだけでは、隣の人に技の名前が読める） */
+    function together() {
+      stage.set(view);
+      fill(cmdBox, el('div.bt-hand', { style: { '--c': 'var(--gold)' } }, el('div.big', null, '全員の手が決まりました'), el('p.small.dim', null, 'ここからは、' + (S.me.length > 2 ? 'みんなで' : 'ふたりで') + '画面を見てください')));
     }
     /* その席の人の目。1台を渡し合う時の画面（view）はどっちの手も隠してあるけん、盤を開く間だけ本人の見え方を借りる */
     const eye = seat => (hot && S.look ? S.look(seat) : { view, pack: P });
