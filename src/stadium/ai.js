@@ -194,6 +194,11 @@ const StAI = (() => {
   /* その子が倒れたら、陣営ごと終わるか（控えがもう居らんか、所持コストが尽きる）。見えとる数字だけで分かる */
   const doom = (st, m) => (st.rule.cost && st.sides[m.side].own <= m.cost) || !st.mons.some(x => x.side === m.side && x.id !== m.id && !x.dead);
   const pct = (d, D) => Math.min(d, D.hp) / D.maxHp * 100;
+  /* 四つ巴で、その陣営はほかの敵よりどれだけ余力があるか（＋なら先頭）。体力の残りをコストの重みで足す */
+  const ahead = (st, m, side) => {
+    const P = {}; for (const x of st.mons) if (!x.dead && x.side !== m.side) P[x.side] = (P[x.side] || 0) + x.cost * x.hp / x.maxHp;
+    const V = Object.values(P); return V.length > 1 ? clamp((P[side] / mean(V) - 1) * 60, -14, 20) : 0;
+  };
 
   /* 相手が次に何をしてきそうか。素の威力だけで見積もる（ここで読み合いを始めると堂々めぐりになる） */
   function guess(st, f) {
@@ -297,11 +302,7 @@ const StAI = (() => {
       add('R', '三すくみで負けそう', -riskV * L.read);
       add('R', 'ぶつけ合い', clashV * L.read * 0.7);
       /* 四つ巴：いちばん余力のある相手から、みんなで削る。放っとくと、その相手が最後に勝つ */
-      if (mode === 'one') {
-        const P = {}; for (const x of st.mons) if (!x.dead && x.side !== m.side) P[x.side] = (P[x.side] || 0) + x.cost * x.hp / x.maxHp;
-        const V = Object.values(P);
-        if (V.length > 1) add('R', '先頭をけずる', clamp((P[list[0].side] / mean(V) - 1) * 60, -14, 20) * L.read * Math.min(1, val / 25));
-      }
+      if (mode === 'one' && st.sides.length > 2) add('R', '先頭をけずる', ahead(st, m, list[0].side) * L.read * Math.min(1, val / 25));
       const dAg = (m.per.aggr - 50) / 100, dCa = (m.per.caut - 50) / 100;
       if (mv.power >= 38) { add('P', '好戦', dAg * 14); add('P', '慎重', -dCa * 7); }
     }
@@ -453,7 +454,10 @@ const StAI = (() => {
       for (const D of st.mons) {
         if (D.slot < 0 || D.dead || D.id === m.id || st.sides[D.side].out) continue;
         if (D.side === m.side) { if (mode === 'all') sum -= pct(E.estimate(st, m.id, i, D.id).avg, D); continue; }
-        const e = E.estimate(st, m.id, i, D.id), x = pct(e.avg, D) * (1 - e.dodge) + e.ko * 22;
+        const e = E.estimate(st, m.id, i, D.id), hurt = pct(e.avg, D);
+        let x = hurt * (1 - e.dodge) + e.ko * 22;
+        /* 四つ巴の先読みで全員が「いちばん痛い相手」だけを殴ると、逃げきる1人を誰も止めん未来ばかり見てしまう */
+        if (mode === 'one' && st.sides.length > 2) x += ahead(st, m, D.side) * Math.min(1, hurt / 25) * 0.6;
         sum += x; if (x > bestV) { bestV = x; bestT = D; }
       }
       if (!bestT) continue;
