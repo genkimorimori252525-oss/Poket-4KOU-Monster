@@ -157,7 +157,9 @@ const StEngine = (() => {
     return { phase: st.phase, slots, shout: { ok, kinds: ok ? Object.keys(StCfg.SHOUT) : [], mons: ok ? mons : [] } };
   }
 
-  /* 入力の検査。通ったものだけを、足りんところを埋めた形で返す */
+  /* 入力の検査。通ったものだけを、足りんところを埋めた形で返す。
+     番号は本物の整数だけ。`|0` で丸めよったら、"__proto__" や 0.9 が0番になって、選んどらん技が出た */
+  const no = v => (Number.isInteger(v) ? v : -1);
   function check(st, seatId, cmd) {
     const bad = msg => ({ ok: false, msg, cmd: null });
     if (!needs(st).includes(seatId)) return bad('いまは入力の番じゃない');
@@ -167,7 +169,7 @@ const StEngine = (() => {
       const a = cmd.slots[s.slot];
       if (!a || typeof a !== 'object') return bad('まだ決まっていない枠がある');
       if (a.a === 'switch') {
-        const id = a.m | 0;
+        const id = no(a.m);
         if (s.trapped) return bad('うずにとらわれて交代できない');
         if (!s.switches.includes(id)) return bad('その子は出せない');
         if (gone[id]) return bad('同じ子を2つの枠には出せない');
@@ -175,12 +177,12 @@ const StEngine = (() => {
       } else if (L.phase === 'replace') return bad('出す子をえらんで');
       else if (a.a === 'hold') out.slots[s.slot] = { a: 'hold' };
       else if (a.a === 'move') {
-        const mv = s.moves[a.i | 0];
+        const mv = s.moves[no(a.i)];
         if (!mv) return bad('その技は無い');
         if (!mv.ok) return bad(mv.why === 'wait' ? 'その技はまだ撃てない' : '相手がいない');
         const o = { a: 'move', i: mv.i };
         if (mv.mode === 'one') {
-          const t = a.to && mv.targets.find(x => x.side === (a.to.side | 0) && x.slot === (a.to.slot | 0));
+          const t = a.to && mv.targets.find(x => x.side === a.to.side && x.slot === a.to.slot);
           if (!t && mv.targets.length > 1) return bad('ねらう相手をえらんで');
           o.to = { side: (t || mv.targets[0]).side, slot: (t || mv.targets[0]).slot };
         }
@@ -188,9 +190,9 @@ const StEngine = (() => {
       } else return bad('知らない行動');
     }
     if (cmd.shout && L.phase === 'command') {
-      const k = cmd.shout.k, m = cmd.shout.m | 0;
+      const k = cmd.shout.k, m = no(cmd.shout.m);
       if (!L.shout.ok) return bad('号令はこのクォーターでもう使った');
-      if (!StCfg.SHOUT[k] || !L.shout.mons.includes(m)) return bad('その号令は出せない');
+      if (!L.shout.kinds.includes(k) || !L.shout.mons.includes(m)) return bad('その号令は出せない');
       const slot = st.mons[m].slot;
       if (out.slots[slot] && out.slots[slot].a === 'switch') return bad('引っこむ子に号令は出せない');
       out.shout = { m, k };
@@ -244,7 +246,7 @@ const StEngine = (() => {
       return ev;
     }
 
-    const T = { shout: {}, hold: {}, fresh: {}, cover: {}, moved: {}, flinch: {}, used: {}, hits: {}, plan: {}, tie: {}, end: false };
+    const T = { shout: {}, hold: {}, fresh: {}, cover: {}, moved: {}, flinch: {}, numb: {}, used: {}, hits: {}, plan: {}, tie: {}, end: false };
     const seats = needs(st);
     for (const id of seats) if (!cmds[id]) throw new Error('入力が足りない: 席' + id);
 
@@ -304,11 +306,15 @@ const StEngine = (() => {
   }
 
   function use(st, T, m, i) { T.moved[m.id] = 1; T.used[m.id] = i; m.cd[i] = m.moves[i].wait; m.seen[i] = true; }
+  /* しびれで動けんか。くじは1ターンに1回だけ。ぶつけ合いは相手の番も一緒に使うけん、自分の番より先に聞かれることがある */
+  function numb(st, T, m) { if (!m.st || m.st.k !== 'para') return false; if (T.numb[m.id] == null) T.numb[m.id] = chance(st, RULE.para.stop); return T.numb[m.id]; }
+  /* その陣営で、いま味方をかばっとる子（倒れとったら居らん） */
+  function guardOf(st, T, side) { const g = T.cover[side]; return g != null && !st.mons[g].dead && st.mons[g].slot >= 0 ? st.mons[g] : null; }
 
   function act(st, ev, T, A) {
     const plan = T.plan[A.id], i = plan.i, mv = A.moves[i], ex = mv.ex || {};
     if (T.flinch[A.id]) { T.moved[A.id] = 1; ev.push({ t: 'fail', m: A.id, i, why: 'flinch' }); return; }
-    if (A.st && A.st.k === 'para' && chance(st, RULE.para.stop)) { T.moved[A.id] = 1; ev.push({ t: 'fail', m: A.id, i, why: 'para' }); return; }
+    if (numb(st, T, A)) { T.moved[A.id] = 1; ev.push({ t: 'fail', m: A.id, i, why: 'para' }); return; }
 
     /* 狙いを決める。もう居らんかったら、同じ陣営の残り → よその陣営の順に向き直る */
     const mode = modeOf(mv);
@@ -322,8 +328,8 @@ const StEngine = (() => {
         const pickFrom = same.length ? same : foes;
         D = pickFrom.length ? pickFrom[pickOf(st, pickFrom.length)] : null;
       }
-      const g = D && T.cover[D.side];
-      if (g != null && g !== D.id && !st.mons[g].dead && st.mons[g].slot >= 0) { D = st.mons[g]; cover = true; }
+      const g = D && guardOf(st, T, D.side);
+      if (g && g !== D) { D = g; cover = true; }
       list = D ? [D] : [];
     } else list = live(st).filter(x => x.id !== A.id && (mode === 'all' || x.side !== A.side));
     if (!list.length) { T.moved[A.id] = 1; ev.push({ t: 'fail', m: A.id, i, why: 'no_target' }); return; }
@@ -336,12 +342,13 @@ const StEngine = (() => {
       return;
     }
 
-    /* 相殺：遠距離どうしが互いを狙っとる時だけ */
+    /* 相殺：遠距離どうしが互いを狙っとる時だけ。
+       自分がかばわれとるなら、相手の弾が向かう先はかばう子やけん、ぶつからん。しびれて撃ち返せん相手ともぶつからん */
     if (mode === 'one' && mv.clash !== 'none') {
-      const B = list[0], q = T.plan[B.id];
-      if (q && !T.moved[B.id] && !T.flinch[B.id]) {
+      const B = list[0], q = T.plan[B.id], g = guardOf(st, T, A.side);
+      if (q && !T.moved[B.id] && !T.flinch[B.id] && (!g || g === A)) {
         const mb = B.moves[q.i];
-        if (mb.clash !== 'none' && modeOf(mb) === 'one' && q.to && q.to.side === A.side && q.to.slot === A.slot) return clash(st, ev, T, A, i, B, q.i);
+        if (mb.clash !== 'none' && modeOf(mb) === 'one' && q.to && q.to.side === A.side && q.to.slot === A.slot && !numb(st, T, B)) return clash(st, ev, T, A, i, B, q.i);
       }
     }
 
@@ -357,7 +364,7 @@ const StEngine = (() => {
         if (ex.st) status(st, ev, D, A, ex.st);
         if (ex.trap && D.side !== A.side) { D.trap = ex.trap + 1; ev.push({ t: 'trap', m: D.id, by: A.id, turns: ex.trap }); }
       }
-      if (ex.cover) { T.cover[A.side] = A.id; ev.push({ t: 'cover', m: A.id }); }
+      if (ex.cover && live(st).some(x => x.side === A.side && x.id !== A.id)) { T.cover[A.side] = A.id; ev.push({ t: 'cover', m: A.id }); }      // 1対1で「味方の前に立ちはだかった」と言うたら嘘になる
       return;
     }
 
@@ -572,8 +579,9 @@ const StEngine = (() => {
     st.delayed = st.delayed.filter(x => x.at > st.turn);
     for (const x of due) {
       const A = st.mons[x.by], D = at(st, x.side, x.slot);
-      if (!D) { ev.push({ t: 'fail', m: A.id, i: x.i, why: 'no_target' }); continue; }
-      const h = strike(st, { ...T, plan: {}, hits: {}, fresh: {}, shout: { [D.id]: T.shout[D.id] } }, A, x.i, D, { delayed: true, noRead: true });
+      if (!D) { ev.push({ t: 'fail', m: A.id, i: x.i, why: 'no_target', delayed: true }); continue; }
+      /* 撃った側の号令と連携は、2ターン前の技には乗らん。受ける側の「間」「出てきたばかり」「ふんばれ！」は効く */
+      const h = strike(st, { ...T, plan: {}, hits: {}, shout: { [D.id]: T.shout[D.id] } }, A, x.i, D, { delayed: true, noRead: true });
       ev.push(h);
       if (D.hp <= 0) { faint(st, ev, [D], A); if (st.phase === 'over') return; }
     }
@@ -660,7 +668,7 @@ const StEngine = (() => {
         if (o.max != null) o.max = 100;
         if (o.hits) o.hits = o.hits.map(x => pc(x, max));
         if (o.pow != null) o.pow = HEAR(o.pow);
-        if (e.t === 'fail' && !st.mons[e.m].seen[e.i]) delete o.i;      // 動けんかった手が何やったかは、本人しか知らん
+        if (e.t === 'fail' && !e.delayed) delete o.i;      // 動けんかった手が何やったかは、本人しか知らん（前に見せた技でも、それを選んだことは言わん）
       }
       if (e.res) o = { ...o, res: e.res.map(fix) };
       if (e.t === 'clash') { const z = (e.a.score + e.b.score) / 100 || 1; o = { ...o, a: { ...e.a, score: Math.round(e.a.score / z) }, b: { ...e.b, score: Math.round(e.b.score / z) } }; }

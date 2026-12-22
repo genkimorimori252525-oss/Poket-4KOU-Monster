@@ -19,6 +19,7 @@ class StMatch {
     this.pre = {};                 // 先に考えておいたCPUの手 {席: {cmd, think}}
     this.memo = state.seats.map(() => ({}));   // 席ごとの「戦いながら分かった相手のこと」。CPUの見立てに使う
     this.log = [];                 // 入力の記録。seed とこれがあれば試合をまるごと再生できる
+    this.mind = o.think || {};     // その回のCPUの考え {n: {席: 考え}}。再生の時は記録から受けとる。log に混ぜたら、通信で全員へ配る分まで太る
   }
   get over() { return this.st.phase === 'over'; }
   get turn() { return this.st.turn; }
@@ -30,7 +31,8 @@ class StMatch {
   waiting() { return this.needs().filter(s => this.cpu[s] == null && !this.cmds[s]); }
   ready() { return !this.over && this.waiting().length === 0; }
 
-  submit(seat, cmd) {
+  submit(seat, cmd) { return this.cpu[seat] != null ? { ok: false, msg: 'その席はCPUが動かしています' } : this.put(seat, cmd); }
+  put(seat, cmd) {
     const r = StEngine.check(this.st, seat, cmd);
     if (r.ok) this.cmds[seat] = r.cmd;
     return { ok: r.ok, msg: r.msg };
@@ -62,7 +64,7 @@ class StMatch {
     const ms = this.st.seats[seat].mons.map(i => this.st.mons[i]), on = ms.filter(m => m.slot >= 0);
     const iq = (on.length ? on : ms).reduce((a, m) => a + m.stats.int, 0) / Math.max(1, (on.length || ms.length));
     const r = this.think(seat, iq >= 75 ? 2 : iq >= 35 ? 1 : 0);
-    this.submit(seat, r.cmd);
+    this.put(seat, r.cmd);
     return r;
   }
 
@@ -75,10 +77,11 @@ class StMatch {
       const c = StEngine.check(this.st, s, r.cmd);
       /* CPUの出した手が通らんのは不具合。止まるよりは「間をとる」で続けて、画面のログに残す */
       this.cmds[s] = c.ok ? c.cmd : this.fallback(s);
-      think[s] = c.ok ? r.think : [{ m: -1, picks: [], note: 'CPUの手が通らんかった: ' + c.msg }];
+      think[s] = c.ok ? r.think : [{ m: -1, picks: [], note: '考えた手が通らなかったので、代わりの手で動きました（' + c.msg + '）' }];
     }
     const cmds = this.cmds; this.cmds = {}; this.pre = {};
     this.log.push({ n: this.n, c: cmds });
+    this.mind[this.n + 1] = think;
     return this.run(() => StEngine.resolve(this.st, cmds), think);
   }
   /* 1回ぶん解決して、席ごとの見立てと「初めて使われた技」を控える */
@@ -113,7 +116,7 @@ class StMatch {
   /* 記録（replay().log の1件）をそのまま流す。乱数も同じ順に出るけん、まったく同じ試合になる */
   feed(rec) {
     this.log.push(rec); this.cmds = {};
-    return this.run(() => rec.giveUp != null ? StEngine.giveUp(this.st, rec.giveUp) : StEngine.resolve(this.st, rec.c), null, true);
+    return this.run(() => rec.giveUp != null ? StEngine.giveUp(this.st, rec.giveUp) : StEngine.resolve(this.st, rec.c), this.mind[this.n + 1], true);
   }
 
   /* ---------- 画面へ渡すもの ----------
@@ -149,7 +152,7 @@ class StMatch {
   /* 画面へ渡す1回ぶん。fresh＝相手が初めて使った技の中身（絵を描くのに要る）。受けとった側は reveal() で持ち物へ書き足す */
   batchFor(b, who) {
     const fresh = (b.fresh || []).filter(([id]) => this.dark(who, id)).map(([m, i]) => ({ m, i, def: i < 0 ? this.who(m) : this.defs[m].moves[i] }));
-    return { n: b.n, ev: StEngine.eventsFor(this.st, b.ev, who), view: this.view(who), think: this.thinkFor(b.think, who), fresh };
+    return { n: b.n, ev: StEngine.eventsFor(this.st, b.ev, who), view: this.view(who), think: this.thinkFor(b.think, who, b.n), fresh };
   }
   static reveal(pack, fresh) {
     for (const x of fresh || []) {
@@ -164,13 +167,14 @@ class StMatch {
     }
   }
 
-  /* CPUの考え。遊んどる最中は、まだ見とらん技と、まだ出てきとらん子の名前だけ伏せる（終わったらリプレイで全部見られる） */
-  thinkFor(think, who) {
+  /* CPUの考え。点数も勝ち目も理由も、**その子の本当の能力から出した数字**やけん、戦いよる相手に見せたら育て方が割れる
+     （見立ての文には「素早さ54より上」と、そのまま書いてある）。技の名前だけ伏せても足りんけん、相手のぶんは中身ごと渡さん。
+     隠すんやのうて後回し：終わったあとのリプレイなら、全部の席の考えが読める */
+  thinkFor(think, who, n) {
     if (!think || who === 'all') return think || null;
     const o = {};
-    for (const s in think) o[s] = think[s].map(t => (t.m < 0 || !this.dark(who, t.m) ? t
-      : { ...t, picks: t.picks.map(p => (p.i >= 0 && !this.st.mons[t.m].seen[p.i] ? { ...p, label: '？？？', icon: '' } : p.to >= 0 && StEngine.anon(this.st, p.to) ? { ...p, label: p.label.replace(this.defs[p.to].name, '？？？') } : p)) }));
+    for (const s in think) o[s] = !this.dark(who, this.st.seats[s].mons[0]) ? think[s] : n === 2 ? [{ m: -1, picks: [], note: '考えの中身は、試合のあとのリプレイで見られます' }] : [];
     return o;
   }
-  replay() { return { v: 1, fmt: this.fmt, seed: this.seed, rule: this.rule, sides: this.setup, log: this.log }; }
+  replay() { return { v: 1, fmt: this.fmt, seed: this.seed, rule: this.rule, sides: this.setup, log: this.log, think: this.mind }; }
 }

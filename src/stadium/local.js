@@ -85,7 +85,7 @@ const StLocal = (() => {
       if (shown < S.n) return;
       timer = setTimeout(() => { if (!dead && !held && !mt.over) { settle(); push(mt.step()); } }, S.me.length ? 0 : 650);
     }
-    function push(b) { clearTimeout(ponT); pon = null; S.n = b.n; const x = mt.batchFor(b, who); S.view = x.view; StMatch.reveal(S.pack, x.fresh); B.emit('batch', x); }
+    function push(b) { clearTimeout(ponT); clearTimeout(timer); pon = null; S.n = b.n; const x = mt.batchFor(b, who); S.view = x.view; StMatch.reveal(S.pack, x.fresh); B.emit('batch', x); }
     return S;
   }
 

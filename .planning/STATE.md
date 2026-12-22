@@ -73,6 +73,7 @@ Progress: [██████████] 100%（3/3 プラン・このフェ�
 | 260820-2k5 | 威力連動の取りこぼし2件（相殺判定を絵に揃える／技制作ツールに切替を足す） | 2026-08-20 | 27134c5 | [260820-2k5-clash-hitbox-and-power-toggle-2](./quick/260820-2k5-clash-hitbox-and-power-toggle-2/) |
 | 260820-jpn | 技一覧を library.json に一本化し、技ネタ帳を廃止（made 54 / idea 135） | 2026-08-20 | 773c324 | [260820-jpn-movelist-unify-library-json](./quick/260820-jpn-movelist-unify-library-json/) |
 | 260820-kit | 覚えられる技（12）／覚える技（4）の2段UIと、内蔵技の個体ごと除外 | 2026-08-20 | 5f79242 | [260820-kit-learnable-table-learnable-ui](./quick/260820-kit-learnable-table-learnable-ui/) |
+| 261221-std | 四皇スタジアム（ターン制・観戦と弾幕・ダブル・通信）。**遊べる形で一区切り。点検と仕上げが途中** | 2026-12-22 | 続きは CONTINUE.md | [261221-std-stadium](./quick/261221-std-stadium/261221-std-CONTINUE.md) |
 
 ## Accumulated Context
 

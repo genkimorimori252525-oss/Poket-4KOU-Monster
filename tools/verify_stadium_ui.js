@@ -257,7 +257,7 @@ async function hotSeat(page, t, P) {
   const F = await page.evaluate(() => StCfg.FORMATS.single), want = [];
   for (let i = 0; i < 2; i++) {
     await at(page, 'pick'); await page.waitForFunction(n => { const e = document.querySelector('.pk-cover'); return e && e.innerText.includes(n); }, who[i], { timeout: 6000 }).catch(() => {});
-    const veil = await page.evaluate(() => { const c = document.querySelector('.pk-cover'), m = document.querySelector('.pk-card.mine'); if (!c || !m) return null; const r = m.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, Math.min(innerHeight - 4, r.top + r.height / 2)); return c.contains(e) || c === e; });
+    const veil = await page.evaluate(() => { const c = document.querySelector('.pk-cover'), m = document.querySelector('.pk-card.mine'); if (!c || !m) return null; const r = m.getBoundingClientRect(), L = document.elementsFromPoint(r.left + r.width / 2, Math.min(innerHeight - 4, r.top + r.height / 2)), up = L.findIndex(e => c.contains(e)), mine = L.findIndex(e => m.contains(e)); return up >= 0 && (mine < 0 || up < mine) && getComputedStyle(c).opacity === '1'; });   // 連打よけの透明な板が幕の上に乗る事があるけん、いちばん上やのうて「札より上か」で見る
     t.ok(veil === true, who[i] + 'が受けとるまで、見せ合いの盤は幕の下', veil); if (!i) { await tidy(page, t, '渡す幕'); await shot(page, '渡す幕', P.dev); }
     await page.locator('.pk-cover .btn').click();
     const L = [1 + i, 0, 3]; want.push(await page.evaluate(a => { const c = [...document.querySelectorAll('.pk-card.mine .pk-name')].map(e => e.textContent); return a.map(k => c[k]); }, L));

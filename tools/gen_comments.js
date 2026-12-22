@@ -9,8 +9,10 @@
      node tools/gen_comments.js 05           … ファイル名が 05 で始まるものだけ点検する
    ============================================================ */
 const fs = require('fs'), path = require('path');
+const STADIUM = require('./stadium_files.js');
 const DIR = 'data/comments';
 const LONG = 28;                                       // 流れるコメントで読める長さ。これより長いと、読み終わる前に消える
+const SNAP = 6;                                        // 反射の声（snap.*）の長さ。名前の穴埋めは数えん
 const SLOT_LEN = { m: 5, t: 5, v: 6, w: 6, p: 4, s: 1, o: 1, st: 2, q: 1, n: 2, x: 1, c: 3, two: 3, sw: 2 };
 
 /* 観客に言わせん言葉。四皇モンの写真は本物の友達かもしれんけん、人を傷つける言葉は1つも流さん。
@@ -50,9 +52,12 @@ function readComments(root) {
       for (const p of l.split(' > ')) {
         const n = Array.from(p.replace(/\{(\w+)\}/g, (_, s) => '＿'.repeat(SLOT_LEN[s] || 4)).replace(/~+/g, '＿＿')).length;
         if (n > LONG) bad.push([at, n + '文字は長い（' + LONG + 'まで）', p]);
+        const quick = key.startsWith('snap.') ? Array.from(p.replace(/\{\w+\}|~/g, '')).length : 0;
+        if (quick > SNAP) bad.push([at, '反射の声は' + SNAP + '文字まで（いま' + quick + '）', p]);
         if (!p.trim()) bad.push([at, '空のコメント', l]);
       }
       for (const r of NG) { const m = r.exec(l); if (m) bad.push([at, '流せない言葉「' + m[0] + '」', l]); }
+      if (l.includes('。')) bad.push([at, '句点「。」は打たない', l]);
       if (EMOJI.test(l.replace(EMOJI_OK, ''))) bad.push([at, '絵文字は使わない', l]);
     });
   }
@@ -64,10 +69,20 @@ function twins(lines) {
   const out = [];
   for (const k in lines) {
     if (k === 'wave.clap') continue;                     // 拍手だけは「同じ物の打ち方ちがい」をそろえるのが目的の場面
-    const seen = new Map();
-    for (const l of lines[k]) { const b = bone(l) || l; if (seen.has(b)) out.push([k, seen.get(b), l]); else seen.set(b, l); }
+    /* 反射の声は「え」と「ええーっ！？」が別の声。まったく同じ物だけを見つける */
+    const seen = new Map(), quick = k.startsWith('snap.');
+    for (const l of lines[k]) { const b = quick ? l : bone(l) || l; if (seen.has(b)) out.push([k, seen.get(b), l]); else seen.set(b, l); }
   }
   return out;
+}
+/* 言葉は書いてあるのに、客席（audience.js）が一度も名前を呼んどらん場面。並べただけでは1件も流れん。
+   'hit.' + 大きさ のように組み立てて呼ぶ所は、うしろの半分がどこかの部品に出てくる言葉なら呼んどると見る。
+   mon.◯◯ と move.name.◯◯ は本物の名前と突き合わせんと分からんけん、verify_stadium_crowd.js のほうで見る */
+function uncalled(root, K) {
+  const all = ['moves.js'].concat(STADIUM.ALL.map(f => 'stadium/' + f)).map(f => fs.readFileSync(path.join(root, 'src', f), 'utf8')).join('\n');
+  const src = fs.readFileSync(path.join(root, 'src/stadium/audience.js'), 'utf8'), head = [...src.matchAll(/'([a-z.]+\.)' \+/g)].map(m => m[1]);
+  const word = w => /^[\w-]+$/.test(w) ? new RegExp("['\"]" + w + "['\"]|\\b" + w + '\\s*:').test(all) : all.includes(w);
+  return [...K.keys()].filter(k => !/^(mon|move\.name)\./.test(k) && !src.includes("'" + k + "'") && !head.some(h => k.startsWith(h) && (h === 'move.' ? /^(melee|ranged|remote)$/.test(k.slice(5)) : word(k.slice(h.length))) && (h !== 'echo.' || src.includes("'" + k.slice(5) + "'"))));
 }
 const pieces = lines => Object.values(lines).flat().flatMap(l => l.split(' > '));
 
@@ -77,22 +92,23 @@ function commentsSource(root) {
   return '/* 自動生成（tools/gen_comments.js）。言葉の元は data/comments/*.txt */\nconst ST_COMMENTS=' + JSON.stringify(o).replace(/<\//g, '<\\/') + ';\n';
 }
 
-module.exports = { readComments, commentsSource, keys, twins, pieces, bone };
+module.exports = { readComments, commentsSource, keys, twins, uncalled, pieces, bone };
 
 if (require.main === module) {
   const root = path.join(__dirname, '..'), only = process.argv[2], R = readComments(root);
   const mine = k => !only || (R.keys.get(k) || { file: '' }).file.startsWith(only);
-  const bad = R.bad.filter(b => !only || b[0].startsWith(only)), tw = twins(R.lines).filter(t => mine(t[0]));
+  const bad = R.bad.filter(b => !only || b[0].startsWith(only)), tw = twins(R.lines).filter(t => mine(t[0])), mute = uncalled(root, R.keys).filter(mine);
   const by = {}; let few = 0;
   for (const [k, d] of R.keys) {
     if (!mine(k)) continue;
     const n = (R.lines[k] || []).length; by[d.file] = by[d.file] || [0, 0]; by[d.file][0] += n; by[d.file][1] += d.n;
-    if (n < d.n * 0.8) { few++; if (only) console.log('  足りない', k, n + '/' + d.n, d.desc); }
+    if (n < d.n * 0.8) { few++; console.log('  足りない', k, n + '件（めやす ' + d.n + '）', d.desc || ''); }
   }
   for (const b of bad.slice(0, 60)) console.log('  直す', b.join(' ｜ '));
   for (const t of tw.slice(0, 40)) console.log('  語尾だけ違う', t.join(' ｜ '));
+  for (const k of mute) console.log('  流れない場面 ' + k + ' ｜ src/stadium/audience.js がこの場面を呼んでいない（data/comments/README.md の「場面を足す」）');
   for (const f in by) console.log(f, by[f][0] + '件（めやす ' + by[f][1] + '）');
   const all = pieces(Object.fromEntries(Object.entries(R.lines).filter(([k]) => mine(k)))), uniq = new Set(all);
-  console.log('合計 ' + all.length + '件・ちがう言葉 ' + uniq.size + '件・直すところ ' + bad.length + '・語尾だけ違う ' + tw.length + '・足りない場面 ' + few);
-  process.exit(bad.length || tw.length || few ? 1 : 0);
+  console.log('合計 ' + all.length + '件・ちがう言葉 ' + uniq.size + '件・直すところ ' + bad.length + '・語尾だけ違う ' + tw.length + '・足りない場面 ' + few + '・流れない場面 ' + mute.length);
+  process.exit(bad.length || tw.length || few || mute.length ? 1 : 0);
 }

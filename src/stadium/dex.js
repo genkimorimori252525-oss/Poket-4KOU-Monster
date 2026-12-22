@@ -60,7 +60,7 @@ const StDex = (() => {
 
   async function load() {
     let saved = [];
-    try { saved = ROSTER.saved(); } catch (e) { saved = []; }
+    try { saved = ROSTER.saved().filter(m => m && typeof m === 'object' && !Array.isArray(m)); } catch (e) { saved = []; }      // 置き場の中身が1つこわれとるだけで、画面ごと立ち上がらんようにはせん
     rebuild(saved);                                 // まず出す。URL を直すのは後から
     if (saved.some(m => Object.values(m.images || {}).concat(m.cry && m.cry.data || []).some(u => typeof u === 'string' && !u.startsWith('data:'))))
       rebuild(await Promise.all(saved.map(inline)));

@@ -9,25 +9,27 @@
    ============================================================ */
 const StParty = (() => {
   const { clamp, STAT, PER, RULE } = StCfg;
-  const SLOTS = ['normal', 'attack', 'hurt', 'back', 'summon'];
+  const SLOTS = ['normal', 'attack', 'hurt', 'back', 'summon'], RANGES = Object.keys(StCfg.BEATS);
   const MOVES_MAX = 4;
   /* 1本の技しか持っとらん個体の空きを埋めるときに、勝手に配らん技（その子専用のつもりで作られたもの） */
   const NO_AUTO = { '亜空切断': 1, '灼熱弾': 1, '爆撃': 1, '斎藤尻隠れ': 1, 'ときのほうこう': 1, 'ビック尻ドロップ': 1, '２ボルト': 1 };
 
-  const num = (v, d) => { const n = +v; return Number.isFinite(n) ? n : d; };
+  const num = (v, d) => { const n = typeof v === 'number' || typeof v === 'string' ? +v : NaN; return Number.isFinite(n) ? n : d; };
+  const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
   const int = (v, a, b, d) => Math.round(clamp(num(v, d), a, b));
   const clone = o => (o == null ? o : JSON.parse(JSON.stringify(o)));
 
-  /* 制御文字・向きを変える文字・結合文字の積み上げを落とす。名前が画面を壊さんように */
+  /* 制御文字・向きを変える文字・結合文字の積み上げを落とす。名前が画面を壊さんように。
+     文字と数だけ通す。箱が入っとるのをそのまま String() に渡したら「[object Obje」という名前の子ができるし、toString を書きかえた箱なら転ぶ */
   function text(s, max) {
-    s = String(s == null ? '' : s)
+    s = (typeof s === 'string' || typeof s === 'number' ? String(s) : '')
       .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '')
       .replace(/([\u0300-\u036f\u0483-\u0489\u1ab0-\u1aff\u20d0-\u20ff\ufe20-\ufe2f]{2})[\u0300-\u036f\u0483-\u0489\u1ab0-\u1aff\u20d0-\u20ff\ufe20-\ufe2f]+/g, '$1')
       .trim();
     return Array.from(s).slice(0, max || 16).join('');
   }
 
-  const typeOf = t => (typeof t === 'string' && Object.prototype.hasOwnProperty.call(TYPES, t)) ? t : null;
+  const typeOf = t => (own(TYPES, t) ? t : null);
 
   /* ---------- 技 ---------- */
   /* どこから来た技でも MoveDef に揃える。fx は必ず写しを持つ（元の技を触らん） */
@@ -35,16 +37,16 @@ const StParty = (() => {
     o = o || {};
     const b = o.battle && typeof o.battle === 'object' ? { ...o.battle, name: o.name, fx: o.fx, audio: o.audio } : o;
     const kind = b.kind === 'support' ? 'support' : 'attack';
-    const fx = b.fx && b.fx.generator ? clone(b.fx) : makeSpec('projectile', 918273, String(b.name || '技'), '炎');
+    const fx = b.fx && typeof b.fx.generator === 'string' && b.fx.generator ? clone(b.fx) : makeSpec('projectile', 918273, String(b.name || '技'), '炎');
     const e = b.effect && typeof b.effect === 'object' ? b.effect : null;
     const m = {
-      id: String(id || b.id || b.name || 'mv'),
+      id: String(id || text(b.id || b.name, 40) || 'mv'),
       name: text(b.name || b.id || '技', 16) || '技',
       type: typeOf(b.type) || 'ノーマル',
       power: kind === 'support' ? 0 : clamp(num(b.power, 20), 1, RULE.powerMax),
       cast: clamp(num(b.cast, 0.3), 0, RULE.castMax),
       cooldown: clamp(num(b.cooldown, 2.4), 0, RULE.cooldownMax),
-      range: MOVE_RANGE.rangeOf({ range: b.range, fx }),
+      range: MOVE_RANGE.rangeOf({ range: RANGES.includes(b.range) ? b.range : null, fx }),
       kind,
       effect: kind === 'support' ? {
         stat: ['atk', 'def', 'eva', 'spd'].includes(e && e.stat) ? e.stat : null,
@@ -68,7 +70,7 @@ const StParty = (() => {
   function byRef(raw, ref) {
     const k = String(ref).slice(0, 2), v = String(ref).slice(2);
     if (k === 'l:') return byName(v);
-    if (k === 'b:') { const m = MOVES[v]; return m && !/^st:/.test(v) ? move({ ...m, audio: null }, 'b:' + v) : null; }
+    if (k === 'b:') return own(MOVES, v) && !/^st:/.test(v) ? move({ ...MOVES[v], audio: null }, 'b:' + v) : null;
     if (k === 'c:') { const c = arr(raw && raw.customMoves).find(x => x && x.id === v); return c ? move(c, 'c:' + v) : null; }
     return null;
   }
@@ -82,8 +84,8 @@ const StParty = (() => {
       seen[m.name] = 1; out.push({ ref, from, move: m });
     };
     const ex = arr(raw && raw.excludeBuiltin);
-    for (const c of arr(raw && raw.customMoves)) if (c && c.id) add('c:' + c.id, 'own');
-    for (const id of arr(raw && raw.moves)) if (MOVES[id]) add('b:' + id, 'own');
+    for (const c of arr(raw && raw.customMoves)) if (c && c.id && typeof c.id === 'string') add('c:' + c.id, 'own');
+    for (const id of arr(raw && raw.moves)) if (own(MOVES, id)) add('b:' + id, 'own');
     for (const id of ['shakunetsu', 'suidan', 'beam', 'slash', 'bolt', 'akuu'])
       if (MOVES[id] && !ex.includes(id)) add('b:' + id, 'builtin');
     for (const r of library()) add('l:' + r.name, 'library');
@@ -97,7 +99,7 @@ const StParty = (() => {
       const key = typeof id === 'string' ? id : (id && id.id);
       if (!key) continue;
       if (arr(raw && raw.customMoves).some(c => c && c.id === key)) out.push('c:' + key);
-      else if (MOVES[key]) out.push('b:' + key);
+      else if (own(MOVES, key)) out.push('b:' + key);
     }
     return out.slice(0, MOVES_MAX);
   }
@@ -167,7 +169,7 @@ const StParty = (() => {
       img[k] = { scale: clamp(num(c.scale, 1), 0.2, 4), dy: clamp(num(c.dy, 0), -120, 120) };
       if (typeof src[k] === 'string' && src[k]) images[k] = src[k];
     }
-    const sh = raw.shadow || {}, su = raw.summon || {}, cr = raw.cry || {};
+    const sh = raw.shadow || {}, su = raw.summon || {}, cr = raw.cry || {}, cid = text(cr.id, 40);
     return {
       images, img, scale: clamp(num(raw.scale, 1), 0.2, 4), dy: clamp(num(raw.dy, 0), -120, 120),
       idleMotion: raw.idleMotion !== false,
@@ -176,7 +178,7 @@ const StParty = (() => {
       summon: { style: su.style === 'wild' ? 'wild' : 'trainer', cryDelay: clamp(num(su.cryDelay, 0.5), 0, 2),
                 land: (Array.isArray(su.land) ? su.land : []).slice(0, 24).map(x => ({
                   img: SLOTS.includes(x && x.img) ? x.img : 'normal', dur: clamp(num(x && x.dur, 0.2), 0.01, 0.5), shake: clamp(num(x && x.shake, 0), 0, 12) })) },
-      cry: cr.id ? { id: text(cr.id, 40), vol: clamp(num(cr.vol, 1), 0, 2), rate: clamp(num(cr.rate, 1), 0.3, 3),
+      cry: cid ? { id: cid, vol: clamp(num(cr.vol, 1), 0, 2), rate: clamp(num(cr.rate, 1), 0.3, 3),
                      data: typeof cr.data === 'string' ? cr.data : null, label: text(cr.label || '', 24) } : null,
       art: null
     };
@@ -193,7 +195,7 @@ const StParty = (() => {
   function fromMaker(raw, o) {
     raw = raw || {}; o = o || {};
     const m = {
-      uid: String(o.uid || raw.id || raw.name || 'mon'),
+      uid: String(o.uid || text(raw.id || raw.name, 40) || 'mon'),
       name: text(raw.name || raw._slot || raw.id || 'ななし', 12) || 'ななし',
       types: types(raw.types), stats: stats(raw.stats), per: per(raw.per), style: styleOf(o.style).k, cost: 1, src: o.src || 'saved', moves: [], look: look(raw)
     };
@@ -221,7 +223,7 @@ const StParty = (() => {
 
   /* ---------- 消毒：人から届いたデータ ---------- */
   const CAP = {   // [最小, 最大]。ここに無い数値は ±400 に丸める
-    seed: [0, 4294967295], size: [1, 260], width: [1, 160], height: [1, 200], arcDeg: [0, 360], thickness: [1, 60], reach: [0, 160],
+    seed: [0, 4294967295], size: [0.5, 260], width: [1, 160], height: [1, 200], arcDeg: [0, 360], thickness: [1, 60], reach: [0, 160],
     cage: [10, 160], fieldSize: [10, 260], duration: [0.15, 6], dur: [0.01, 6], lockTarget: [0, 5], off: [0, 3], charge: [0, 1.6],
     fire: [0, 0.6], sustain: [0, 1.6], fade: [0, 1.6], burst: [0, 1.6], interval: [0.02, 1], timeScale: [0.25, 3], hitAt: [0.05, 0.98],
     dropAt: [0.05, 0.95], strength: [0, 1], power: [0, 30], times: [1, 8], speed: [40, 700], rate: [0, 3],
@@ -246,7 +248,7 @@ const StParty = (() => {
     }
     const r = {};
     for (const k of Object.keys(o).slice(0, 60)) {
-      if (!/^[A-Za-z][A-Za-z0-9_]{0,24}$/.test(k) || k === 'constructor' || k === 'prototype' || --left.n < 0) continue;
+      if (!/^[A-Za-z][A-Za-z0-9_]{0,24}$/.test(k) || k in Object.prototype || k === 'prototype' || --left.n < 0) continue;      // toString などの名前で数を入れられると、CAP の表から関数が返って NaN になる
       const v = o[k];
       if (typeof v === 'number') { const c = CAP[k] || [-400, 400]; r[k] = clamp(num(v, c[0]), c[0], c[1]); }
       else if (typeof v === 'boolean' || v === null) r[k] = v;
@@ -257,13 +259,12 @@ const StParty = (() => {
     }
     return r;
   }
-  const knownGen = g => typeof g === 'string' && WORD.test(g) &&
-    (Object.prototype.hasOwnProperty.call(DEFAULTS, g) || !!(globalThis.REBUILT_MOVE_META && Object.prototype.hasOwnProperty.call(globalThis.REBUILT_MOVE_META, g)));
+  const knownGen = g => typeof g === 'string' && WORD.test(g) && (own(DEFAULTS, g) || own(globalThis.REBUILT_MOVE_META || {}, g));
   function sanitizeFx(fx) {
     const safe = fx && typeof fx === 'object' && knownGen(fx.generator) ? fxNode(fx, 1, { n: 500 }) : null;
     if (!safe) return makeSpec('projectile', 918273, '技', '炎');
     /* 一番多い枝で足りんキーは既定値で埋める（欠けたまま渡すと描画の中で NaN になる） */
-    const base = Object.prototype.hasOwnProperty.call(DEFAULTS, safe.generator) ? clone(DEFAULTS[safe.generator]) : {};
+    const base = own(DEFAULTS, safe.generator) ? clone(DEFAULTS[safe.generator]) : {};
     const f = { ...base, ...safe };
     const pal = (Array.isArray(f.palette) ? f.palette : []).filter(c => COLOR.test(c)).slice(0, 8);
     while (pal.length < 4) pal.push(['#ffffff', '#ffd44a', '#ff7a18', '#c8260c'][pal.length]);
@@ -278,7 +279,7 @@ const StParty = (() => {
     if (f.shatter && typeof f.shatter !== 'object') delete f.shatter;
     f.timeScale = clamp(num(f.timeScale, 1), 0.25, 3);
     f.seed = Math.round(clamp(num(f.seed, 1), 1, 4294967295));
-    f.id = String(f.id || 'fx'); f.name = String(f.name || '技');
+    f.id = text(f.id, 40) || 'fx'; f.name = text(f.name, 24) || '技';
     return f;
   }
 
@@ -291,7 +292,7 @@ const StParty = (() => {
     if (!x || typeof x !== 'object') return null;
     const L = x.look && typeof x.look === 'object' ? x.look : {};
     const m = {
-      uid: text(x.uid || 'mon', 40), name: text(x.name, 12) || 'ななし',
+      uid: text(x.uid, 40) || 'mon', name: text(x.name, 12) || 'ななし',
       types: types(x.types), stats: stats(x.stats), per: per(x.per), style: styleOf(x.style).k, cost: 1,
       src: ['saved', 'baked', 'rental', 'import', 'guest'].includes(x.src) ? x.src : 'guest', moves: [], look: look({ ...L })
     };
@@ -307,7 +308,8 @@ const StParty = (() => {
     m.look.art = typeof L.art === 'string' && /^[a-z0-9_]{1,16}$/.test(L.art) ? L.art : null;
     for (const v of (Array.isArray(x.moves) ? x.moves : []).slice(0, MOVES_MAX)) {
       if (!v || typeof v !== 'object') continue;
-      const mv = move({ ...v, battle: null, fx: sanitizeFx(v.fx) }, text(v.id || 'mv', 40));
+      const mv = move({ ...v, battle: null, fx: sanitizeFx(v.fx) }, text(v.id, 40) || 'mv');
+      if (m.moves.some(q => q.name === mv.name)) continue;      // 同じ技を4つ持たせたら、休みを待たずに大技を撃ち続けられる
       mv.audio = (Array.isArray(v.audio) ? v.audio : []).slice(0, 8).filter(a => a && typeof a.id === 'string' && WORD.test(a.id))
         .map(a => ({ id: a.id, at: ['cast', 'fire', 'impact'].includes(a.at) ? a.at : 'fire', off: clamp(num(a.off, 0), 0, 3), vol: clamp(num(a.vol, 1), 0, 1.5), rate: clamp(num(a.rate, 1), 0.3, 3) }));
       m.moves.push(mv);

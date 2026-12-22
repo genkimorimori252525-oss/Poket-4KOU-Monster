@@ -306,7 +306,8 @@ const StUIBattle = (() => {
       if (!playing) openBoard();
     }
     /* 舞台の「情報の枠」がいまある所。弾幕はその上だけ薄くなる */
-    const frames = () => (stage ? stage.actors.filter(a => a.card && a.card.u > 0.01 && a.L) : []).map(a => { const [x, y, w, h] = a.L.box; return { x: x / 384, y: y / 216, w: w / 384, h: h / 216 }; });
+    const frames = () => (stage ? stage.actors.filter(a => a.card && a.card.u > 0.01 && a.L) : []).map(a => { const [x, y, w, h] = a.L.box; return { x: x / 384, y: y / 216, w: w / 384, h: h / 216 }; })
+      .concat((stage && stage.words || []).map(([x, y, w, h]) => ({ x: x / 384, y: y / 216, w: w / 384, h: h / 216 })));      // 「読み勝ち！」や技の名前も守る
     function auto(seat) {
       const v = eye(seat).view, ms = P.seats[seat].mons.map(i => v.mons[i]).filter(m => m.slot >= 0), iq = ms.length ? ms.reduce((x, m) => x + m.stats.int, 0) / ms.length : 50;
       const o = { level: iq >= 75 ? 2 : iq >= 35 ? 1 : 0, rng: new RNG((shownN * 7919 + seat * 131 + 5) >>> 0) };

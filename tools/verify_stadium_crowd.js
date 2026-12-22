@@ -12,13 +12,15 @@
    1. 言葉の点検（書式・長さ・流せない言葉・水増し）と、1万件あるか
    2. 言うたことが本当か（連続KO・仇うち・残り1体・先に動いた・はじめて見せた技…）
    3. まだ起きとらんことを先に言わんか、隠れとる技や、まだ出てきとらん子の名前を口走らんか
-   4. 埋め忘れ（{m} など）が流れんか、同じ言葉が続かんか、場面ならではの言葉が主役か
+   4. 埋め忘れ（{m} など）が流れんか、同じ言葉が続かんか、場面ならではの言葉が主役か、短い声が2〜4割あるか
+   5. 相手の中身（能力・育て方・見せとらん技・控えの正体）だけすり替えても、流れる言葉が1文字も変わらんか
+   6. 自分で打ったコメントに、場ちがいな返事をせんか（悪口に「それな」と返さん、など）
    ============================================================ */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const { parts, ROOT } = require('../server/shared.js');
-const { commentsSource, readComments, twins, pieces } = require('./gen_comments.js');
+const { commentsSource, readComments, twins, uncalled, pieces } = require('./gen_comments.js');
 const { readMonsters } = require('./gen_baked.js');
 
 const [, , ONE, MANY] = process.argv, PLAN = { single: 60, double: 24, tag: 20, royal: 24 };
@@ -28,11 +30,11 @@ if (!ONE) {
   const { spawn } = require('child_process');
   const R = readComments(ROOT), all = pieces(R.lines), kinds = new Set(all), few = [...R.keys].filter(([k, d]) => (R.lines[k] || []).length < d.n * 0.8).map(([k]) => k), same = twins(R.lines);
   /* 書いたのに一度も流れん場面。客席がその場面の名前を1回も呼んどらんか、名前の子・技がもうおらん（改名した時に起きる） */
-  const src = fs.readFileSync(path.join(ROOT, 'src/stadium/audience.js'), 'utf8'), head = [...src.matchAll(/'([a-z.]+\.)' \+/g)].map(m => m[1]), who = new Set(), tricks = new Set();
+  const who = new Set(), tricks = new Set();
   const { StParty, StRental } = new Function(parts(ROOT).map(x => x[1]).join('\n') + '\nreturn {StParty,StRental};')();
   for (const d of readMonsters(ROOT).map(m => StParty.fromMaker(m, {})).concat(StRental.LIST.map(r => StParty.fromRental(r)))) { who.add(d.name); d.moves.forEach(v => tricks.add(v.name)); }
   for (const x of StParty.pool(null)) tricks.add(x.move.name);
-  const dead = [...R.keys.keys()].filter(k => (k.startsWith('mon.') ? !who.has(k.slice(4)) : k.startsWith('move.name.') ? !tricks.has(k.slice(10)) : !src.includes("'" + k + "'") && !head.some(h => (h === 'move.' ? /^move\.(melee|ranged|remote)$/.test(k) : h !== 'mon.' && k.startsWith(h)))));
+  const dead = uncalled(ROOT, R.keys).concat([...R.keys.keys()].filter(k => (k.startsWith('mon.') ? !who.has(k.slice(4)) : k.startsWith('move.name.') && !tricks.has(k.slice(10)))));
   const bad = R.bad.length + same.length + few.length + dead.length + (kinds.size < 10000 ? 1 : 0);
   console.log((bad ? '× ' : '○ ') + '言葉の点検  場面 ' + R.keys.size + '・コメント ' + all.length + '件（ちがう言葉 ' + kinds.size + '件）');
   if (bad) console.log('    NG  直すところ ' + R.bad.length + '・語尾だけ違う ' + same.length + '・足りない場面 ' + few.slice(0, 8).join(' ') + '（くわしくは node tools/gen_comments.js）' + (dead.length ? '\n        一度も流れん場面 ' + dead.slice(0, 20).join(' ') : ''));
@@ -122,7 +124,8 @@ for (let g = 0; g < N; g++) {
     for (let t = 0; t < 4; t += 0.25) {
       ear = []; const out = au.tick(0.25, mine.view), said = ear; ear = null; hear(out);
       /* 「この子が倒れたら終わり」は、ほんとうにそうなっとる時だけ */
-      for (const x of said) { used.add(x.k); if (x.k === 'idle.edge') chk('「この子が倒れたらコスト切れ」', m.st.mons.some(q => q.slot >= 0 && !q.dead && q.name === x.c.m && m.st.sides[q.side].own <= q.cost && m.st.mons.some(z => z.side === q.side && z !== q && !z.dead)), x.c.m); }
+      for (const x of said) { used.add(x.k); if (x.k === 'idle.advice' || x.k === 'idle.low') { const q = x.k === 'idle.low' && m.st.mons.find(z => z.slot >= 0 && z.name === x.c.m), at = q ? q.seat : me; chk('控えがおらん人に「交代しろ」と言わん', !!x.c.sw === (!(q && q.trap > 0) && m.st.mons.some(z => z.seat === at && z.slot < 0 && !z.dead)), x.k + ' ' + at); }
+        if (x.k === 'idle.edge') chk('「この子が倒れたらコスト切れ」', m.st.mons.some(q => q.slot >= 0 && !q.dead && q.name === x.c.m && m.st.sides[q.side].own <= q.cost && m.st.mons.some(z => z.side === q.side && z !== q && !z.dead)), x.c.m); }
     }
     b = m.step();
   }
@@ -199,7 +202,56 @@ function judge(m, au, H, e, T, said, me) {
   }
 }
 
+/* ---------- 相手の中身だけすり替える ----------
+   同じ試合を2つの客席に見せる。片方には、相手の能力・育て方・見せとらん技・まだ出とらん子の正体を、まるごと別物にした写しを通す。
+   1文字でも違う言葉が流れたら、客席が知らんはずの物を見て喋っとる */
+{
+  const src = fs.readFileSync(path.join(ROOT, 'src/stadium/audience.js'), 'utf8'), fresh = () => new Function('StCfg', 'RNG', 'ST_COMMENTS', src + '\nreturn StAudience;')(C, RNG, S.ST_COMMENTS);      // 山札を共有せんように、部品ごと2つ作る
+  const E = S.StEngine, copy = x => JSON.parse(JSON.stringify(x));
+  for (let g = 0; g < Math.max(6, N / 4 | 0); g++) {
+    const r = new RNG(5000 + g), left = pool.slice(), sides = [], me = g % 3 === 2 ? undefined : 0;
+    for (let s = 0; s < F.sides; s++) sides.push({ name: '', seats: Array.from({ length: F.seatsPerSide }, (_, q) => { const mons = Array.from({ length: F.mons }, () => ({ ...left.splice(r.int(0, left.length - 1), 1)[0], style: C.STYLES[r.int(0, C.STYLES.length - 1)].k })); return { name: 'たろう' + s + q, cpu: 1, mons, roster: g % 2 ? mons.concat(pool.slice(g % 7, g % 7 + 2)).reverse() : undefined }; }) });
+    const m = new StMatch({ fmt: ONE, seed: g * 57 + 11, sides }), dark = i => i >= 0 && m.st.mons[i] && (me == null || m.st.mons[i].side !== m.st.seats[me].side), au = [fresh(), fresh()].map(K => { const a = new K(g + 1); a.volume = 1; a.setup({ kind: 'free', level: 1, me: me == null ? [0, 1] : [me], hour: 20, dow: 3, scenery: 'sea' }); return a; });
+    const fake = () => {
+      const st = copy(m.st);
+      for (const q of st.mons) if (dark(q.id)) {
+        const z = pool[(q.id * 5 + g) % pool.length], anon = E.anon(m.st, q.id);
+        for (const k in q.stats) q.stats[k] = 100 - q.stats[k] + 1; for (const k in q.per || {}) q.per[k] = 100 - q.per[k];
+        q.hp *= 2; q.maxHp *= 2; q.style = 'にせもの';
+        q.moves = q.moves.map((v, i) => (q.seen[i] ? v : { ...copy(z.moves[i % z.moves.length]), name: 'にせの技' + i, power: 99 }));
+        if (anon) { q.name = 'にせの子' + q.id; q.types = ['ドラゴン']; q.cost = q.cost + 17; }
+      }
+      return st;
+    };
+    const twice = e => { const o = { ...e }; if (dark(e.m)) { for (const k of ['hp', 'dmg', 'real', 'heal', 'max']) if (o[k] != null) o[k] *= 2; if (o.hits) o.hits = o.hits.map(x => x * 2); } if (e.res) o.res = e.res.map(twice); return o; };
+    const same = (a, b, what) => chk('相手の中身をすり替えても、流れる言葉は同じ', JSON.stringify(a) === JSON.stringify(b), what + ' ' + a.map(x => x.c.text).join('/') + ' ≠ ' + b.map(x => x.c.text).join('/'));
+    let b = m.start();
+    for (;;) {
+      const st = fake(), v = [m.view(me), E.viewFor(st, me)], ev = [E.eventsFor(m.st, b.ev, me), E.eventsFor(st, b.ev.map(twice), me)];
+      ev[0].forEach((e, k) => same(au[0].react(e, v[0]), au[1].react(ev[1][k], v[1]), e.t));
+      for (let t = 0; t < (m.over ? 8 : 6); t += 0.25) same(au[0].tick(0.25, v[0]), au[1].tick(0.25, v[1]), '考え中');
+      if (m.over) break;
+      b = m.step();
+    }
+  }
+}
+
+/* ---------- 自分のコメントへの返事 ---------- */
+{
+  const m = new StMatch({ fmt: ONE, seed: 5, sides: Array.from({ length: F.sides }, (_, s) => ({ name: '', seats: Array.from({ length: F.seatsPerSide }, (_, q) => ({ name: 'たろう', cpu: 1, mons: pool.slice((s * 2 + q) * 3 % 12, (s * 2 + q) * 3 % 12 + F.mons) })) })) }); m.start();
+  const me = m.st.mons[0].name, trick = Object.keys(S.ST_COMMENTS).filter(k => k.startsWith('move.name.')).map(k => k.slice(10));
+  const T = {
+    calm: ['つまらん', 'くそげー', '相手うざい', '弱すぎ', me + 'きらい', me + 'よっわ', 'ふざけんな', 'お前ざこ'], hush: ['うるさい', 'コメント多すぎて前が見えない'], thanks: ['ありがとう！', 'みんなありがとう、応援のおかげで勝てました'], sorry: ['ごめん', 'ごめん' + me],
+    sad: ['くそー！', '下手でごめん', '俺弱いな', 'くやしい', 'かわいそう', '死んだ', '読まれてた'], cheer: ['負けるな', '負けたくない', 'がんばれ！', me + '倒せ！', '当たれ！', 'いけええええ'], clap: ['8888', '８８８８'], laugh: ['www', 'ｗ', '草', 'わろた', 'lol'],
+    greet: ['わこつ', 'こんにちは', 'やっほー'], bye: ['おつ', 'おつかれさま', '寝るわ', 'gg'], ask: ['どれがいいと思う', '交代したほうがいいかな', '勝てる？'], huh: ['え？', 'まじか', '！？', '…'], life: ['おなかすいた', '明日テストだ'], english: ['nice', 'why'], face: ['😀', '👍👍'],
+    roar: ['うおおおお', 'あああああ'], praise: ['かっこいい', 'ばかうまい', 'クソ強い', 'キモかわいい'], tense: ['緊張してきた'], mon: [me, me + '！'], move: [trick[0], trick[1] + '撃ちたい', trick[2] + '！'], any: ['ゴミ拾い', 'サブスク', '草野球'], long: ['ここまで来るのにほんとうに長い道のりがあって、それでも続けてきたのだよねという話をしたい']
+  };
+  for (const k in T) for (const t of T[k]) for (let n = 0; n < 3; n++) { const au = new StAudience(n * 9 + 1); au.volume = 0.35; au.load = 99; ear = []; const out = au.echo(t, m.view(0)), said = ear; ear = null; used.add(said[0].k); chk('打ったコメントに合う返事をする', said[0].k === 'echo.' + k, '「' + t + '」に ' + said[0].k); chk('打ったコメントには、必ず誰かが返す', out.length > 0, t); }
+}
+
 /* ---------- 流れ全体 ---------- */
+const lens = flown.map(x => Array.from(x).length).sort((a, b) => a - b), short4 = lens.filter(n => n <= 4).length / lens.length, mid = lens[lens.length >> 1];
+chk('短い声（4字まで）が2〜4割', short4 >= 0.2 && short4 <= 0.4, (short4 * 100).toFixed(0) + '%'); chk('長さのまんなかが6〜8字', mid >= 6 && mid <= 8, mid);
 let near = 0; flown.forEach((x, i) => { if (Array.from(x).length > 3 && flown.slice(Math.max(0, i - 25), i).includes(x)) near++; });
 const waves = flown.length;                              // 大合唱は同じ言葉がそろって流れるのが正しいけん、割合で見る
 chk('同じ言葉が続きすぎん', near / waves < 0.12, (near / waves * 100).toFixed(1) + '%');
@@ -209,5 +261,5 @@ chk('コメントが途切れん', waves / turns > 8, (waves / turns).toFixed(1)
 
 let bad = 0;
 for (const [k, v] of seen) { bad += v.bad.length; if (v.bad.length) console.log('    NG  ' + k + '  ' + v.bad.length + '/' + v.n + '  → ' + v.bad.slice(0, 3).join(' ｜ ')); }
-console.log((bad ? '× ' : '○ ') + F.label + '  ' + N + '試合・突き合わせ ' + [...seen.values()].reduce((a, v) => a + v.n, 0) + '件（' + seen.size + '種類）・1回あたり ' + (waves / turns).toFixed(1) + '件・使うた場面 ' + used.size);
+console.log((bad ? '× ' : '○ ') + F.label + '  ' + N + '試合・突き合わせ ' + [...seen.values()].reduce((a, v) => a + v.n, 0) + '件（' + seen.size + '種類）・1回あたり ' + (waves / turns).toFixed(1) + '件・使うた場面 ' + used.size + '・4字まで ' + (short4 * 100).toFixed(0) + '%');
 process.exit(bad ? 1 : 0);

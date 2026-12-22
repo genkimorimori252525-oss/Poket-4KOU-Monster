@@ -8,7 +8,7 @@
    ============================================================ */
 const StUIMenu = (() => {
   const { FORMATS, CPU_JP, RULE, SIDE, RANGE_JP, RANGE_ICON, RANGE_COL, BEATS, SHOUT, clamp } = StCfg;
-  const { el, put, fill, btn, arm, seg, toggle, slider, sheet, toast, icon, ui } = StKit;
+  const { el, put, fill, btn, arm, seg, toggle, slider, toast, icon, ui } = StKit;
 
   /* ============================================================
      0. 小道具
@@ -24,6 +24,20 @@ const StUIMenu = (() => {
   const seg01 = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
   const FONT = '"DotGothic16","MS Gothic","Hiragino Kaku Gothic ProN",monospace';
   const LOSES = Object.fromEntries(Object.entries(BEATS).map(([a, b]) => [b, a]));                    // その分類に撃ち勝つ分類
+
+  /* 2度タップよけ。次の画面や札の大ボタンは、たいてい今押した所と同じ場所に出る。「対戦スタート」の2度めで見せ合いが丸ごと飛び、
+     あそびかたを連打でめくると勝手に試合が始まった。出た直後は透明な板で受けとめて、指が止まったら外す（長くても1秒ちょっと）。
+     数え始めは、新しい画面が1枚描けてから。画面づくりに手間どる端末では、描く前に時間が切れて素通りする */
+  let braced = null;
+  function brace() {
+    if (braced) braced();
+    const d = el('div.mn-brace'); let tm = 0, t0 = 0;
+    const end = () => { clearTimeout(tm); d.remove(); if (braced === end) braced = null; }, wait = () => { clearTimeout(tm); tm = setTimeout(end, 320); };
+    d.addEventListener('pointerdown', () => { if (!t0 || performance.now() - t0 < 1000) wait(); });
+    braced = end; document.body.append(d); tm = setTimeout(end, 1500);      // 画面が裏に回って絵が出ん時も、必ず外れる
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (braced === end) { t0 = performance.now(); wait(); } }));
+  }
+  const sheet = o => { const h = StKit.sheet({ ...o, onClose: v => { if (o.onClose) o.onClose(v); brace(); } }); brace(); return h; };
 
   /* 試合の種。毎回ちがう試合にするためだけに時計を見る（試合の中では一切使わん） */
   let nth = 0;
@@ -43,8 +57,11 @@ const StUIMenu = (() => {
     return out;
   }
 
+  /* 大画面では中身ごと CSS の zoom で大きくする。その分、キャンバスも細かく描かんとぼやける */
+  const zoomOf = e => e.currentCSSZoom || 1;
   /* canvas を置き場所の大きさに合わせる。変わった時だけ作り直す（毎コマ width を書くと絵が消える） */
   function fitCv(cv, R) {
+    R *= zoomOf(cv);
     const w = cv.clientWidth, h = cv.clientHeight, W = Math.round(w * R), H = Math.round(h * R);
     if (!w || !h) return null;
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
@@ -185,7 +202,7 @@ const StUIMenu = (() => {
      canvas は論理ドットのまま小さく持って、CSS で引きのばす。スマホでも塗る量がほとんど増えん */
   class Back {
     constructor(kind) {
-      this.cv = el('canvas.mn-bg'); this.sc = venue(kind);
+      this.cv = el('canvas.mn-bg'); this.box = el('div.mn-bgs', null, this.cv); this.sc = venue(kind);      // 首を振る分だけ画面より大きい。枠で切らんと、画面が横に2pxはみ出す
       this.k = 2; this.sky = 0; this.t = 0; this.W = this.H = 0; this.stars = null;
     }
     /* sky: 会場の上に足す夜空（画面の px）。縦持ちのロゴを、観客に重ねんで置くため。
@@ -302,7 +319,7 @@ const StUIMenu = (() => {
     update(dt) { this.t += dt; if (this.sc) this.sc.update(dt); }
     draw() {
       const w = this.cv.clientWidth; if (!w || !this.sc) return;
-      const R = clamp(Math.ceil(w * DPR() / 384 - 0.15), 1, 3); if (this.cv.width !== 384 * R) { this.cv.width = 384 * R; this.cv.height = 216 * R; }
+      const R = clamp(Math.ceil(w * DPR() * zoomOf(this.cv) / 384 - 0.15), 1, 3); if (this.cv.width !== 384 * R) { this.cv.width = 384 * R; this.cv.height = 216 * R; }
       const g = this.cv.getContext('2d'); g.setTransform(R, 0, 0, R, 0, 0); g.imageSmoothingEnabled = false; this.sc.draw(g);
       const L = this.L.slice().sort((a, b) => a.y - b.y);
       for (const m of L) this.sc.platform(g, m.x, m.y - 2, m.s * 0.44, m.s * 0.12, m.col);
@@ -444,11 +461,14 @@ const StUIMenu = (() => {
   const guests = (lv, seed, n) => { const L = GUEST[clamp(lv, 0, 3)], at = Math.floor(hash3(seed, 11, 4) * L.length), all = L.map((_, i) => L[(at + i) % L.length]), old = g => lastGuests.includes(g[0]), out = all.filter(g => !old(g)).concat(all.filter(old)).slice(0, n); lastGuests = out.map(g => g[0]); return out; };
   const pickScene = (id, seed) => { const K = StScenery.KINDS; return K.some(k => k.id === id) ? id : K[Math.floor(hash3(seed, 6, 1) * K.length)].id; };
 
-  /* 席の表から試合を組む。seats = [{name, cpu:null|段, team:編成|null}]（席の番号順。team が無い席は、種から選んだ顔ぶれ） */
+  /* 連れていく顔ぶれ。編成の全員（最大 max 体）。出す n 体に足りん時だけ、助っ人が入る */
+  const squad = (t, n, max) => StDex.teamDefs(t, clamp(t.mons.filter(m => StDex.build(m)).length, n, max || n));
+  /* 席の表から試合を組む。seats = [{name, cpu:null|段, team:編成|null}]（席の番号順。team が無い席は、種から選んだ顔ぶれ）。
+     bring: 1人が連れてくる数。見せ合いをする試合は多めに連れてきて、その中から選ぶ */
   function plan(o) {
-    const F = FORMATS[o.fmt], sides = [], used = o.seats.filter(p => p.team).flatMap(p => StDex.teamDefs(p.team, F.mons).map(d => d.uid)), seen = {};
+    const F = FORMATS[o.fmt], bring = o.bring || F.mons, sides = [], used = o.seats.filter(p => p.team).flatMap(p => squad(p.team, F.mons, bring).map(d => d.uid)), seen = {};
     o.seats.forEach((p, k) => {
-      const mons = p.team ? StDex.teamDefs(p.team, F.mons) : StDex.random(F.mons, (o.seed ^ Math.imul(k + 1, 73856093)) >>> 0 || 1, { avoid: used });
+      const mons = p.team ? squad(p.team, F.mons, bring) : StDex.random(bring, (o.seed ^ Math.imul(k + 1, 73856093)) >>> 0 || 1, { avoid: used });
       if (!p.team) for (const d of mons) used.push(d.uid);
       seen[p.name] = (seen[p.name] || 0) + 1;
       const s = Math.floor(k / F.seatsPerSide);
@@ -462,18 +482,36 @@ const StUIMenu = (() => {
     let session = null;
     try { session = StLocal.create({ ...cfg, info: { audience: true, seed: cfg.seed, ...info } }); }
     catch (e) { console.error('[支度] 試合を作れん', e); toast('試合を始められませんでした。チームを変えて、もう一度ためしてください', 'bad'); return; }
-    StApp[swap ? 'swap' : 'go']('battle', { session, ...args });
+    StApp[swap ? 'swap' : 'go']('battle', { session, ...args }); brace();
   }
-  /* フリー対戦と観戦。「もう一度」は、同じ決まりで別の相手 */
+  /* 試合の前の見せ合い（docs 2.16・5.10）。席の mons に「連れてきた全員」を入れて渡すと、出す n 体だけに絞って始める。
+     CPUも、人と同じ物（名前・タイプ・コスト）だけを見て選ぶ。相手の技まで見て選ばれたら、読み合いにならん。
+     人が居らん試合（観戦）は、画面を出さずに自分らで選ぶ。人が何人も居る時（1台を渡しあう）は、1人ずつ幕をはさんで順に選ぶ。
+     champ（四皇チャレンジの相手）がある時だけ、CPUは決まった順で出す。切り札を最後に見せるためと、勝率を測った時と同じ強さにするため */
+  function meet(cfg, n, info, args, swap, champ) {
+    const F = FORMATS[cfg.fmt], slots = F.slots / F.seatsPerSide, P = cfg.sides.flatMap((s, side) => s.seats.map(p => { const set = champ && p.cpu != null, all = set ? shelf(p.mons) : p.mons; return { p, side, all, order: set ? p.mons.map(d => all.indexOf(d)) : null }; })), men = P.filter(x => x.p.cpu == null);
+    const cpu = (x, i) => StAI.roster({ mine: x.all, foes: P.filter(y => y.side !== x.side).flatMap(y => y.all.map(d => ({ name: d.name, types: d.types, cost: d.cost }))), n, slots, cost: cfg.rule.cost, level: x.p.cpu, rng: new RNG((cfg.seed ^ Math.imul(i + 1, 2246822519)) >>> 0 || 1) }).order;
+    const start = () => { P.forEach((x, i) => { x.p.mons = (x.order || cpu(x, i)).map(k => x.all[k]); x.p.roster = x.all; }); launch(cfg, info, args, swap || men.length > 0); };
+    const ask = k => {
+      if (k >= men.length) { start(); return; }
+      const me = men[k];
+      StApp[k || swap ? 'swap' : 'go']('pick', { title: '見せ合い', sub: info.sub, n, slots, seed: cfg.seed, scenery: info.scenery, cover: men.length > 1,
+        mine: { name: me.p.name, side: me.side, mons: me.all }, others: P.filter(x => x !== me).map(x => ({ name: x.p.name, side: x.side, mate: x.side === me.side, say: x.p.cpu == null || !champ ? '' : champ.lines.meet, mons: x.all.map(StUIPick.veil) })),
+        ok(order) { me.order = order; ask(k + 1); } }); brace();
+    };
+    if (men.length) song('lobby');
+    ask(0);
+  }
+  /* フリー対戦と観戦。「もう一度」は、同じ決まりで別の相手。quick: 1回押すだけで始まる約束やけん、見せ合いを挟まん */
   function play(o, swap) {
     const F = FORMATS[o.fmt], watch = o.mode === 'watch', seed = newSeed(), team = watch && !o.mine ? null : StDex.ensureTeam(), n = F.sides * F.seatsPerSide, G = guests(o.level, seed, n);
     const seats = Array.from({ length: n }, (_, k) => {
       if (!k && team) return { name: watch ? team.name : myName(), cpu: watch ? o.level : null, team };
       return { name: G[k][0], cpu: o.level, team: null };
     });
-    const cfg = plan({ fmt: o.fmt, seed, seats, cost: o.cost }), g = n === 2 && !watch ? G[1] : null, again = () => play(o, true);
-    launch(cfg, { title: watch ? 'CPU観戦' : 'フリー対戦', kind: watch ? 'watch' : 'free', level: o.level, again: !!swap, sub: F.label + '・' + CPU_JP[o.level], scenery: pickScene(o.scn, seed), bgm: songFor(o.fmt), talk: g ? { side: 1, name: g[0], start: g[1], ace: '', win: g[2], lose: g[3] } : null },
-      watch ? { next: { label: '次の試合を見る', fn: again } } : { again }, swap);
+    const cfg = plan({ fmt: o.fmt, seed, seats, cost: o.cost, bring: o.quick ? F.mons : F.maxMons }), g = n === 2 && !watch ? G[1] : null, again = () => play(o, true);
+    const info = { title: watch ? 'CPU観戦' : 'フリー対戦', kind: watch ? 'watch' : 'free', level: o.level, again: !!swap, sub: F.label + '・' + CPU_JP[o.level], scenery: pickScene(o.scn, seed), bgm: songFor(o.fmt), talk: g ? { side: 1, name: g[0], start: g[1], ace: '', win: g[2], lose: g[3] } : null };
+    if (o.quick) launch(cfg, info, { again }, swap); else meet(cfg, F.mons, info, watch ? { next: { label: '次の試合を見る', fn: again } } : { again }, swap);
   }
 
   /* ============================================================
@@ -485,11 +523,10 @@ const StUIMenu = (() => {
     const chat = new Chat(dmCv, crowd(CHAT, 'join', hourKey()), 31 + S.record.games, defs.map(d => d.name), 20);
     const par = new Parade({ seed: 5, onTap: d => { chat.push(d.name + '！！', '#ffff00'); back.sc.hype(1); hot = 2.5; ui('ui_pick'); } });
     let cheer = 5, hot = 0, at = () => null;
-    applySound();
     const b = (label, sub, cls, fn, o) => btn(label, fn, { sub, cls, ...o });
     const help = b('あそびかた', null, fresh ? 'on' : '', () => StApp.go('help'));
     const menu = el('div.tt-menu', null,
-      b('すぐ対戦', '「' + team.name + '」で、' + CPU_JP[1] + 'のCPUと1対1', 'main big tt-go', () => play({ fmt: 'single', level: 1, scn: '', cost: true }), { snd: 'ui_order' }),
+      b('すぐ対戦', '「' + team.name + '」で、' + CPU_JP[1] + 'のCPUと1対1', 'main big tt-go', () => play({ fmt: 'single', level: 1, scn: '', cost: true, quick: true }), { snd: 'ui_order' }),
       b('ひとりで', T.complete ? '四皇チャレンジ 制覇！' : '四皇チャレンジ ' + T.done + '/' + T.all, 'cool', () => StApp.go('solo')),
       b('みんなで', '通信で対戦・観戦', 'hot', () => StApp.go('multi')),
       b('チーム編成', null, 'tt-s', () => StApp.go('teams', { n: FORMATS.single.mons })),
@@ -499,7 +536,7 @@ const StUIMenu = (() => {
     const R = S.record, who = el('span.cut'), tag = el('button.tt-tag', { type: 'button', on: { click: () => { ui('ui_drawer'); askName(name); } } });
     function name() { fill(tag, el('i', null, T.complete ? '王者' : '挑戦者'), who, R.games ? el('span.num.tt-rec', null, R.win + '勝' + R.lose + '敗', R.run > 1 ? el('b.gold', null, '　' + R.run + '連勝中！') : null) : null); who.textContent = S.name || '名前をつける'; tag.setAttribute('aria-label', S.name ? '名前を変える。いまは' + S.name : '名前をつける'); }
     name();
-    box.classList.add('tt'); put(box, back.cv, shade, par.cv, dmCv, el('div.tt-head', null, L), menu, tag);
+    box.classList.add('tt'); put(box, back.box, shade, par.cv, dmCv, el('div.tt-head', null, L), menu, tag);
     par.set(defs);
     song('title');
 
@@ -529,7 +566,7 @@ const StUIMenu = (() => {
         if (hot > 0 && (hot -= dt) <= 0) back.sc.hype(0.25);
         back.update(dt); back.draw(); par.update(dt); par.draw(at); if (!calm()) L.tick(t); chat.update(dt);
       },
-      onResize: fit, onKey(e) { if (e.key === 'Enter' && document.activeElement === document.body) menu.firstChild.click(); },
+      onResize: fit, onKey(e) { if (e.key === 'Enter' && !e.repeat && document.activeElement === document.body) menu.firstChild.click(); },
       unmount() { chat.dm.clear(); back.sc.hype(0.25); }
     };
   }
@@ -613,7 +650,7 @@ const StUIMenu = (() => {
   let live = null;                                                        // 窓が開いとる間だけ、画面の tick から呼ばれる
   const field = (label, body, note) => el('div.fm', null, el('div.fm-l', null, label), body, note || null);
   function picks(items, val, fn) {
-    const bs = items.map(it => el('button.pk', { type: 'button', role: 'radio', on: { click: () => { ui('ui_tab'); set(it.v); fn(it.v); } } }, it.label)), box = el('div.pks', { role: 'radiogroup' }, bs);
+    const bs = items.map(it => el('button.su-k', { type: 'button', role: 'radio', on: { click: () => { ui('ui_tab'); set(it.v); fn(it.v); } } }, it.label)), box = el('div.su-ks', { role: 'radiogroup' }, bs);
     function set(v) { bs.forEach((b, i) => { const on = items[i].v === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }); }
     set(val); return box;
   }
@@ -621,10 +658,10 @@ const StUIMenu = (() => {
   const LEVEL_NOTE = ['のんびり屋。ルールを覚えるのに', '読みはそこそこ。肩ならしに', '何手か先まで読んでくる。技の休みも覚えている', '手加減なし。こちらの手を読んだうえで来る'];
   const AURA = ['#7fd0a0', '#7fb8ff', '#ffb04a', '#ff5a4a'];                 // 影絵のふちの色。強いほど赤い
 
-  /* うちのチームを見せて、えらび直せる1段 */
-  function teamLine(n, fn) {
+  /* うちのチームを見せて、えらび直せる1段。n: 出す数、max: 連れていける数 */
+  function teamLine(n, max, fn) {
     const box = el('div.tl');
-    const paint = () => { const t = StDex.ensureTeam(); fill(box, el('div.tl-t', null, el('span.cut', null, t.name), btn('かえる', () => StUITeam.chooser({ n: n(), title: '使うチームをえらぶ', ok: 'このチームにする', onOk: () => { paint(); fn(); } }), { cls: 'small', aria: 'チームをかえる' })), StUITeam.strip(t, n())); };
+    const paint = () => { const t = StDex.ensureTeam(); fill(box, el('div.tl-t', null, el('span.cut', null, t.name), btn('かえる', () => StUITeam.chooser({ n: n(), title: '使うチームをえらぶ', ok: 'このチームにする', onOk: () => { paint(); fn(); } }), { cls: 'small', aria: 'チームをかえる' })), StUITeam.strip(t, squad(t, n(), max()).length)); };
     paint(); box.paint = paint; return box;
   }
 
@@ -636,10 +673,10 @@ const StUIMenu = (() => {
     const show = () => {
       const F = FORMATS[m.fmt], me = !watch || m.mine ? StDex.teamDefs(StDex.ensureTeam(), F.mons) : null, foes = StDex.random(6, 1000 + k * 31, { avoid: me ? me.map(d => d.uid) : [] });
       ring.scene(m.scn || 'night'); ring.set(lineup(m.fmt, me ? { defs: me } : { defs: foes.slice(3), hide: AURA[m.level] }, { defs: foes, hide: AURA[m.level] }));
-      fNote.textContent = F.note + '。手持ちは1人' + F.mons + '体'; lNote.textContent = LEVEL_NOTE[m.level] || '';
+      fNote.textContent = F.note + '。' + F.maxMons + '体から' + F.mons + '体を' + (watch ? 'CPUが' : '') + 'えらびます'; lNote.textContent = LEVEL_NOTE[m.level] || '';
       badge.textContent = m.scn ? StScenery.KINDS.find(q => q.id === m.scn).label : '会場はおまかせ';
     };
-    const line = teamLine(() => FORMATS[m.fmt].mons, show), wrapLine = field('自分のチーム', line);
+    const line = teamLine(() => FORMATS[m.fmt].mons, () => FORMATS[m.fmt].maxMons, show), wrapLine = field('自分のチーム', line);
     const redo = () => { line.paint(); show(); if (watch) wrapLine.hidden = !m.mine; };
     const go = () => { StSave.save(); live = null; play({ ...m, mode, cost: watch ? true : m.cost }); };
     sheet({ title: watch ? 'CPU観戦' : 'フリー対戦', cls: 'su', onClose: () => { live = null; },
@@ -661,12 +698,13 @@ const StUIMenu = (() => {
     seatName[0] = seatName[0] || StSave.d.name;
     const ring = new Ring(), badge = el('div.rg-b'), rows = el('div.hs'), note = el('p.small.dim'), lv = field('CPUの強さ', seg(CPU_JP.map((label, v) => ({ v, label })), m.level, v => { m.level = v; show(); })), err = el('p.small.hs-e', { hidden: true });
     const sideOf = i => Math.floor(i / FORMATS[m.fmt].seatsPerSide), count = () => FORMATS[m.fmt].sides * FORMATS[m.fmt].seatsPerSide, free = () => count() > 2, isCpu = i => free() && !!m.cpu[i];
+    const faces = (t, size) => el('span.hs-n', null, el('span.cut', null, t.name), StUITeam.strip(t, squad(t, FORMATS[m.fmt].mons, FORMATS[m.fmt].maxMons).length, { size }));
     const teamOf = i => { const T = StSave.d.teams; return m.team[i] >= 0 && T.length ? T[Math.min(m.team[i], T.length - 1)] : null; };
     function show() {
       const F = FORMATS[m.fmt], n = count(), D = Array.from({ length: n }, (_, i) => (teamOf(i) && !isCpu(i) ? { defs: StDex.teamDefs(teamOf(i), F.mons) } : { defs: StDex.random(F.mons, 60 + i), hide: SIDE[sideOf(i)].col }));
       const L = []; (SPOT[m.fmt] || []).forEach((slots, s) => slots.forEach(([x, y, z], j) => { const q = m.fmt === 'tag' ? s * 2 + j : s, d = D[q].defs[m.fmt === 'tag' ? 0 : j]; if (d) L.push({ d, x, y, s: z, hide: D[q].hide, back: s === 0 || (m.fmt === 'royal' && s === 1), col: s, from: x < 192 ? -1 : 1 }); }));
       ring.scene(m.scn || 'stadium'); ring.set(L); badge.textContent = m.scn ? StScenery.KINDS.find(q => q.id === m.scn).label : '会場はおまかせ';
-      note.textContent = { single: '2人で、1体ずつ出して対戦', double: '2人で、2体ずつ出して対戦', tag: '2人組どうし。2人で組んで、CPUの2人組に挑むのもおすすめ', royal: '全員が敵。最後まで残った人の勝ち' }[m.fmt];
+      note.textContent = { single: '2人で、1体ずつ出して対戦', double: '2人で、2体ずつ出して対戦', tag: '2人組どうし。2人で組んで、CPUの2人組に挑むのもおすすめ', royal: '全員が敵。最後まで残った人の勝ち' }[m.fmt] + '。' + F.maxMons + '体から' + F.mons + '体をえらびます';
       lv.hidden = !Array.from({ length: n }, (_, i) => isCpu(i)).some(Boolean); err.hidden = true;
     }
     function paint() {
@@ -676,13 +714,13 @@ const StUIMenu = (() => {
         inp.addEventListener('input', () => { seatName[i] = inp.value; });
         return el('div.hs-r', { style: { '--c': c.col } }, el('span.hs-k', null, el('b', null, i + 1 + 'P'), c.jp), el('div.hs-m', null,
           el('div.hs-a', null, inp, free() ? seg([{ v: 0, label: '人' }, { v: 1, label: 'CPU' }], cpu ? 1 : 0, v => { m.cpu[i] = !!v; paint(); show(); }) : null),
-          cpu ? null : el('button.hs-t', { type: 'button', on: { click: () => { ui('ui_tab'); pickTeam(i); } } }, t ? [StUITeam.strip(t, FORMATS[m.fmt].mons), el('span.cut.grow', null, t.name)] : el('span.grow', null, 'おまかせ', el('span.hs-o', null, 'だれが来るかは、始まってから')), el('span.gold', null, 'かえる'))));
+          cpu ? null : el('button.hs-t', { type: 'button', on: { click: () => { ui('ui_tab'); pickTeam(i); } } }, t ? faces(t, 28) : el('span.grow', null, 'おまかせ', el('span.hs-o', null, 'だれが来るかは、えらぶ時のお楽しみ')), el('span.gold', null, 'かえる'))));
       }));
     }
     function pickTeam(i) {
-      const n = FORMATS[m.fmt].mons, T = StSave.d.teams, set = v => { m.team[i] = v; h.close(); paint(); show(); };
+      const T = StSave.d.teams, set = v => { m.team[i] = v; h.close(); paint(); show(); };
       const h = sheet({ title: i + 1 + 'Pの使うチーム', body: el('div.col', null, btn('おまかせ', () => set(-1), { cls: 'wide' + (m.team[i] < 0 ? ' on' : ''), sub: 'レンタルもふくめて、くじ引きで決まります' }),
-        T.map((t, k) => el('button.hs-t.pick', { type: 'button', cls: m.team[i] === k ? 'on' : '', on: { click: () => { ui('ui_pick'); set(k); } } }, StUITeam.strip(t, n), el('span.cut.grow', null, t.name)))) });
+        T.map((t, k) => el('button.hs-t.hs-p', { type: 'button', cls: m.team[i] === k ? 'on' : '', on: { click: () => { ui('ui_pick'); set(k); } } }, faces(t, 40)))) });
     }
     const go = () => {
       const n = count(), F = FORMATS[m.fmt], ppl = Array.from({ length: n }, (_, i) => i).filter(i => !isCpu(i));
@@ -694,14 +732,14 @@ const StUIMenu = (() => {
           let nm = StParty.text(seatName[i], 10) || i + 1 + '人め'; while (used.has(nm)) nm = Array.from(nm).slice(0, 8).join('') + '(' + (i + 1) + ')'; used.add(nm);
           return { name: nm, cpu: null, team: teamOf(i) };
         });
-        launch(plan({ fmt: m.fmt, seed, seats, cost: m.cost }), { title: 'ひとつの画面で対戦', kind: 'free', again: !!swap, sub: F.label + '・' + ppl.length + '人', scenery: pickScene(m.scn, seed), bgm: songFor(m.fmt), talk: null }, { again: () => start(true) }, swap);
+        meet(plan({ fmt: m.fmt, seed, seats, cost: m.cost, bring: F.maxMons }), F.mons, { title: 'ひとつの画面で対戦', kind: 'free', again: !!swap, sub: F.label + '・' + ppl.length + '人', scenery: pickScene(m.scn, seed), bgm: songFor(m.fmt), talk: null }, { again: () => start(true) }, swap);
       };
       start(false);
     };
     sheet({ title: 'ひとつの画面で対戦', cls: 'su', onClose: () => { live = null; },
       body: el('div.su-g', null, el('div.su-l', null, el('div.rg', null, ring.cv, badge)), el('div.su-f', null,
         field('形式', seg(Object.values(FORMATS).map(F => ({ v: F.id, label: F.label })), m.fmt, v => { m.fmt = v; paint(); show(); }), note),
-        field('出る人', rows, el('p.small.dim', null, '手をえらぶ番の人に、この端末を渡してください。前の人がえらんだ手は見えません')), lv,
+        field('出る人', rows, el('p.small.dim', null, '番が来た人に、この端末を渡してください。だれを出すかも、えらんだ手も、相手には見えません')), lv,
         field('会場', picks(scenes(), m.scn, v => { m.scn = v; show(); })), toggle('所持コストのルール', m.cost, v => { m.cost = v; }, '倒れた子のコストだけチームの体力が減る。0になったら負け'))),
       footer: [el('div.col.grow', { style: { gap: '4px' } }, err, btn('対戦スタート', go, { cls: 'main big wide', snd: 'ui_order' }))] });
     paint(); show();
@@ -719,16 +757,19 @@ const StUIMenu = (() => {
     c.className = 'ch-s off'; return c;
   }
   const foesOf = t => StTrainers.team(t, StDex.list, StDex.build);
+  /* 見せる時の並びはコストの高い順。出してくる順のまま並べたら、いちばん左が先頭やと分かってしまう */
+  const shelf = L => L.slice().sort((a, b) => b.cost - a.cost || (a.name < b.name ? -1 : 1));
 
   function challenge(box, a) {
     if (a.hall) return hall(box, a);
     const S = StSave.d, P = StTrainers.progress(S.clear), LIST = StTrainers.LIST, cards = {}, arts = [];
     const card = t => {
       const won = StTrainers.won(S.clear, t), open = StTrainers.isOpen(S.clear, t), st = won ? 'won' : P.next === t ? 'next' : open ? 'open' : 'lock', cv = el('canvas.ch-cv'), n = S.clear[t.id] || 0, face = bust(t.id), foe = foesOf(t), star = foe[foe.length - 1];
+      const low = t.stage === '予選', mark = won ? el('span.ch-s', null, '突破' + (n > 1 ? ' ×' + n : '')) : st === 'next' ? el('span.ch-s.now', null, low ? 'つぎ' : 'つぎの相手') : null;      // 予選の札は細いけん、印は名前のすぐ上に出す
       const b = cards[t.id] = el('button.ch-c', { type: 'button', cls: t.boss ? 'boss' : '', data: { st }, style: { '--c': t.col }, 'aria-label': t.title + '、' + t.name + '、' + FORMATS[t.fmt].label + '、' + CPU_JP[t.level] + (won ? '、突破ずみ' : open ? '' : '、まだ挑めません'),
         on: { click: () => { if (st === 'lock') { ui('ui_tab'); toast('「' + LIST[LIST.indexOf(t) - 1].title + '」に勝つと挑めます'); return; } ui('ui_drawer'); versus(t); } } }, cv,
-        el('span.ch-h', null, crest(t), el('span.cut.ch-t', null, t.title)), el('span.ch-n', null, st === 'lock' ? '？？？' : t.name), el('span.ch-f', null, FORMATS[t.fmt].label + '・' + CPU_JP[t.level]),
-        won ? el('span.ch-s', null, '突破' + (n > 1 ? ' ×' + n : '')) : st === 'next' ? el('span.ch-s.now', null, 'つぎの相手') : st === 'lock' ? lockEl() : null);
+        el('span.ch-h', null, crest(t), el('span.cut.ch-t', null, t.title)), el('span.ch-n', null, st === 'lock' ? '？？？' : t.name, low ? mark : null), el('span.ch-f', null, FORMATS[t.fmt].label + '・' + CPU_JP[t.level]),
+        st === 'lock' ? lockEl() : low ? null : mark);
       let im = null; if (star) StDex.images(star).then(x => { im = x; paint(); });
       function paint() {
         const c = fitCv(cv, DPR()); if (!c) return;
@@ -742,7 +783,7 @@ const StUIMenu = (() => {
     const tier = (cls, L) => el('div.ch-tier.' + cls, null, L.map(card)), up = L => el('div.ch-up', { cls: L.every(t => StTrainers.won(S.clear, t)) ? 'lit' : '', 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
     const q = LIST.filter(t => t.stage === '予選'), k4 = LIST.filter(t => t.stage === '四皇'), top = LIST.filter(t => t.boss), nx = P.next, has = P.complete;
     const main = has ? [btn('殿堂の間', () => StApp.go('challenge', { hall: true }), { cls: 'big' }), btn('王者と再戦', () => versus(top[0]), { cls: 'main big' })] : [btn('つぎは ' + nx.title, () => versus(nx), { cls: 'main big wide', sub: nx.name + '（' + FORMATS[nx.fmt].label + '・' + CPU_JP[nx.level] + '）' })];
-    const body = el('div.ch', null, el('div.ch-g', null, tier('t1', top), up(k4), tier('t4', k4), up(q), tier('t3', q)));
+    const body = el('div.ch-w', null, el('div.ch-g', null, tier('t1', top), up(k4), tier('t4', k4), up(q), tier('t3', q)));
     put(box, head('四皇チャレンジ', el('span.ch-p.num', null, el('b.gold', null, String(P.done)), '/' + P.all + ' 突破')), body, el('div.ch-b', null, main));
     song('lobby');
     const paintAll = () => arts.forEach(f => f());
@@ -751,21 +792,21 @@ const StUIMenu = (() => {
     if (at) { const r = at.getBoundingClientRect(), b = body.getBoundingClientRect(); body.scrollTop += r.top - b.top - (b.height - r.height) / 2; }
     let wait = focus && StTrainers.isOpen(S.clear, focus) ? 0.45 : 0;
     if (wait) { at.classList.add('fresh'); jingle('ready'); }
-    return { tick(dt) { if (wait && (wait -= dt) <= 0) { wait = 0; if (!StKit.topSheet()) versus(focus); } if (live) live(dt); }, onResize: paintAll, onKey(e) { if (e.key === 'Enter' && document.activeElement === document.body) (has ? main[1] : main[0]).click(); }, unmount() { live = null; } };
+    return { tick(dt) { if (wait && (wait -= dt) <= 0) { wait = 0; if (!StKit.topSheet()) versus(focus); } if (live) live(dt); }, onResize: paintAll, onKey(e) { if (e.key === 'Enter' && !e.repeat && document.activeElement === document.body) (has ? main[1] : main[0]).click(); }, unmount() { live = null; } };
   }
 
   /* 対戦カード。相手の顔ぶれは、試合が始まれば見えるものだけ（名前・タイプ・コスト）を出す。得意技は「うわさ」として1つだけ */
   function versus(t) {
-    const foe = foesOf(t), n = foe.length, F = FORMATS[t.fmt], ring = new Ring(), tricks = [].concat(t.trick || []).map(n => StParty.byName(n)).filter(Boolean), trick = tricks.length === 1 ? tricks[0] : null, anti = trick && trick.kind === 'attack' ? LOSES[trick.range] : null;
+    const team = foesOf(t), star = team[team.length - 1], foe = shelf(team), n = foe.length, F = FORMATS[t.fmt], ring = new Ring(), tricks = [].concat(t.trick || []).map(n => StParty.byName(n)).filter(Boolean), trick = tricks.length === 1 ? tricks[0] : null, anti = trick && trick.kind === 'attack' ? LOSES[trick.range] : null;
     ring.scene(t.scenery);
-    const show = () => ring.set(lineup(t.fmt, { defs: StDex.teamDefs(StDex.ensureTeam(), n) }, { defs: foe }));
+    const show = () => ring.set(lineup(t.fmt, { defs: StDex.teamDefs(StDex.ensureTeam(), n) }, { defs: [star, ...foe.filter(d => d !== star)] }));
     ring.over = (g, s) => {                                                // 「VS」の判こ
       const u = calm() ? 1 : seg01(s, 0.35, 0.6), out = calm() ? 0 : seg01(s, 1.3, 1.6); if (u <= 0 || out >= 1 || calm()) return;
       g.save(); g.globalAlpha = 1 - out; g.translate(192, 118); g.scale(1 + (1 - u) * 1.6, 1 + (1 - u) * 1.6); g.rotate(-0.09); tx(g, 'VS', 0, 0, 58, '#ffc83a', { edge: 12 }); g.restore();
     };
-    const line = teamLine(() => n, show);
+    const line = teamLine(() => n, () => F.maxMons, show);
     const h = sheet({ title: null, cls: 'su vs', onClose: () => { live = null; },
-      body: el('div.su-g', null, el('div.su-l', null, el('div.rg', null, ring.cv, el('div.rg-b', null, StScenery.KINDS.find(k => k.id === t.scenery).label)), el('div.su-t.late', null, field('自分のチーム（先頭の' + n + '体）', line))), el('div.su-f', null,
+      body: el('div.su-g', null, el('div.su-l', null, el('div.rg', null, ring.cv, el('div.rg-b', null, StScenery.KINDS.find(k => k.id === t.scenery).label)), el('div.su-t.late', null, field('自分のチーム', line, el('p.small.dim', null, n < F.maxMons ? '顔ぶれを見せ合ってから、' + n + '体をえらびます' : '顔ぶれを見せ合ってから、出す順をえらびます')))), el('div.su-f', null,
         el('div.vs-h', { style: { '--c': t.col } }, bustEl(t, 2.5), el('div.grow', null, el('div.row', { style: { gap: '8px', flexWrap: 'nowrap' } }, crest(t), el('b.big.cut', null, t.title)), el('div.vs-n', null, t.name), el('div.small.dim', null, F.label + '・CPU ' + CPU_JP[t.level]))),
         el('div.paper.box.vs-w', null, '「' + t.lines.start + '」'),
         field('相手の' + n + '体', el('div.vs-f', { style: { '--n': n > 4 ? 3 : n } }, foe.map(d => el('div.vs-m', null, icon(d, 52, { pose: 'normal' }), el('span.cut', null, d.name), el('span.vs-ty', null, StKit.typeChips(d.types)), el('span.small.dim', null, 'コスト ', el('span.num.gold', null, String(d.cost))))))),
@@ -777,9 +818,9 @@ const StUIMenu = (() => {
   }
 
   function fight(t, swap) {
-    const foe = foesOf(t), team = StDex.ensureTeam(), mine = StDex.teamDefs(team, foe.length), cfg = StTrainers.match(t, { seed: newSeed(), name: myName(), mons: mine, foe, cpu: null });
-    launch(cfg, { title: '四皇チャレンジ', kind: t.boss ? 'king' : t.stage === '四皇' ? 'boss' : 'trial', level: t.level, again: !!swap, sub: t.title + '・' + t.name, scenery: t.scenery, bgm: songFor(t.fmt, t.boss), talk: { side: 1, name: t.name, ...t.lines } },
-      { again: () => fight(t, true), onOver: r => (r.mine === true ? cleared(t, mine) : null) }, swap);
+    const foe = foesOf(t), team = StDex.ensureTeam(), cfg = StTrainers.match(t, { seed: newSeed(), name: myName(), mons: squad(team, foe.length, FORMATS[t.fmt].maxMons), foe, cpu: null }), me = cfg.sides[0].seats[0];
+    meet(cfg, foe.length, { title: '四皇チャレンジ', kind: t.boss ? 'king' : t.stage === '四皇' ? 'boss' : 'trial', level: t.level, again: !!swap, sub: t.title + '・' + t.name, scenery: t.scenery, bgm: songFor(t.fmt, t.boss), talk: { side: 1, name: t.name, ...t.lines } },
+      { again: () => fight(t, true), onOver: r => (r.mine === true ? cleared(t, me.mons) : null) }, swap, t);
   }
   /* 勝った印を付ける。強くなるものは何も渡さん（掟7。印と、次の相手だけ） */
   function cleared(t, mine) {
@@ -797,15 +838,15 @@ const StUIMenu = (() => {
 
   /* 殿堂の間。王者を倒したチームが並ぶ */
   function hall(box, a) {
-    const S = StSave.d, H = mem('hall', { mons: [], name: '', day: '', games: 0 }), won = H.mons.map(StDex.build).filter(Boolean), team = StDex.ensureTeam(), defs = won.length ? won : StDex.teamDefs(team, 6), champ = StTrainers.LIST[StTrainers.LIST.length - 1];
+    const S = StSave.d, H = mem('hall', { mons: [], name: '', day: '', games: 0 }), won = H.mons.map(m => StDex.build(m)).filter(Boolean), team = StDex.ensureTeam(), defs = won.length ? won : StDex.teamDefs(team, 6), champ = StTrainers.LIST[StTrainers.LIST.length - 1];
     const back = new Back('night'), crown = mkCv(82, 38), dmCv = el('canvas.mn-dm'), par = new Parade({ seed: 9, onTap: d => { chat.push(d.name + '！！', '#ffff00'); ui('ui_pick'); } }), chat = new Chat(dmCv, crowd(PARTY, 'end.king'), 77 + S.record.games, defs.map(d => d.name), 20);
     crown.getContext('2d').drawImage(bakeLogo(true).art, 0, 0); crown.className = 'hl-cr'; chat.rate = 2.6; par.next = 0.8;
     const foot = el('div.hl-b', null,
       el('div.box.gold.hl-c', null, el('div.hl-w', null, bustEl(champ, 1.5), el('p.small.grow', null, '「' + champ.lines.lose + '」')),
         el('div.hl-m', null, defs.map(d => el('span.cut', null, d.name))), el('p.small.dim.center', null, won.length ? [H.day, '　通算' + H.games + '試合め'].join('') : '王者を倒した、あなたのチーム')),
       el('div.row', { style: { flexWrap: 'nowrap' } }, btn('タイトルへ', () => StApp.home(), { cls: 'grow' }), btn('王者と再戦', () => { versus(champ); }, { cls: 'main grow' })));
-    const top = el('div.hl-t', null, crown, el('b', null, '殿堂入り'), el('span', null, (H.name || S.name || 'あなた') + 'は、新しい王者になった！'));
-    box.classList.add('hl'); put(box, back.cv, el('div.hl-s'), par.cv, dmCv, top, foot, el('button.btn.small.ghost.mn-back.hl-x', { type: 'button', 'aria-label': 'もどる', on: { click: () => { ui('ui_tab'); StApp.back(); } } }, '←'));
+    const top = el('div.hl-t', null, crown, el('b', null, '殿堂入り'), el('span', null, (StParty.text(H.name, 10) || S.name || 'あなた') + 'は、新しい王者になった！'));
+    box.classList.add('hl'); put(box, back.box, el('div.hl-s'), par.cv, dmCv, top, foot, el('button.btn.small.ghost.mn-back.hl-x', { type: 'button', 'aria-label': 'もどる', on: { click: () => { ui('ui_tab'); StApp.back(); } } }, '←'));
     par.set(defs); back.sc.board('新王者', H.name || S.name || '誕生！'); back.sc.hype(1);
     song('win'); if (a.fresh) jingle('rank');
     let next = 0.2, k = 0, at = () => null;
@@ -949,7 +990,7 @@ const StUIMenu = (() => {
         tx(g, '勝つと', 192, 104, 14, '#9dadd8'); tx(g, x2(WIN[0]) + '〜' + x2(WIN[1]), 192, 124, 20, '#ffc83a');
         say(g, { melee: '「近接」は「遠隔」に勝つ\n力をためた相手の、ふところへ飛びこむ！', remote: '「遠隔」は「遠距離」に勝つ\n構えた相手の、足もとや頭上に出る！', ranged: '「遠距離」は「近接」に勝つ\n近づいてくる前に、撃ち落とす！' }[from], u);
       } },
-    { title: '相手の手は、試合の中で読む', lines: ['相手の能力・育て方・技は、はじめは見えません。使った技だけ、見えるようになります。', '強い技ほど長く休みます（最長' + LONG + 'ターン）。来そうな時は、交代か「間をとる」で受けると、ダメージが' + (RULE.switchTaken !== RULE.holdTaken ? '減ります。' : RULE.holdTaken === 0.5 ? '半分に。' : x2(RULE.holdTaken) + 'に。')],
+    { title: '相手の手は、試合の中で読む', lines: ['だれが来るか、どんな技かは、出てからのお楽しみ。能力と育て方は、さいごまで秘密。', '強い技ほど長く休みます（最長' + LONG + 'ターン）。来そうな時は、交代か「間をとる」で受けると、ダメージが' + (RULE.switchTaken !== RULE.holdTaken ? '減ります。' : RULE.holdTaken === 0.5 ? '半分に。' : x2(RULE.holdTaken) + 'に。')],
       draw(g, t, X) {
         const [k, u] = step(t, 2.6, 5), left = k === 0 ? null : LONG + 1 - k, open = k > 0;
         floorPlan(g); if (X.foe) puppet(g, X.foe, { x: 304, y: 178, s: 132, ...(k === 1 ? acts('attack', u, 0.15) : acts('idle', t, 99)) });
@@ -990,17 +1031,24 @@ const StUIMenu = (() => {
         if (u > 1.4) label(g, ['威力 +' + pct(H.blast), 'よけやすさ +' + pct(H.dodge), 'ダメージ −' + pct(H.guard)][k], 262, 184, '#0b1230', s.col);
         say(g, ['「今だ！」と叫ぶと\nこのターンの威力が上がる', '「かわせ！」と叫ぶと\nこのターンは、よけやすくなる', '「ふんばれ！」と叫ぶと\nダメージが減り、倒れる一撃も耐えるかも'][k], u);
       } },
-    { title: 'コストは、チームの体力', lines: ['チームの体力は、手持ち1体につき' + RULE.ownPerMon + '。倒れた子のコストだけ減って、倒したほうは少し増えます。', '0になるか、全員が倒れたら負け。強い子ほどコストが高く、倒れた時に痛い！'],
+    { title: 'コストは、チームの体力', lines: ['チームの体力は、試合に出す1体につき' + RULE.ownPerMon + '。倒れた子のコストだけ減り、倒したほうは少し取り返します。',
+        X => '0になっても、全員が倒れても負け。' + (X.dear < FORMATS.single.mons ? 'コストの高い子ばかりだと、' + X.dear + '体で負けることも！' : '強い子ほどコストが高く、倒れた時に痛い！')],
       draw(g, t, X) {
-        const [k, u] = step(t, 3.4, 2), full = RULE.ownPerMon * 3, gain = (a, b) => { try { return Math.round(COST.gainOn(a, b)); } catch (e) { return 6; } }, cm = X.meCost, cf = X.foeCost, f = seg01(u, 1.3, 1.8);
-        const own = k === 0 ? [full + gain(cm, cf) * f, full - cf * f] : [full + gain(cm, cf) - cm * f, full - cf + gain(cf, cm) * f], hit = 0.85;
+        const [k, u] = step(t, 5.4, 2), full = RULE.ownPerMon * FORMATS.single.mons, gain = (a, b) => { try { return Math.round(COST.gainOn(a, b)); } catch (e) { return 6; } }, cm = X.meCost, cf = X.foeCost, hit = 2.4, f = seg01(u, hit + 0.45, hit + 0.95);
+        const own = k === 0 ? [full + gain(cm, cf) * f, full - cf * f] : [full + gain(cm, cf) - cm * f, full - cf + gain(cf, cm) * f];
         arena(g, X);
-        foe(g, X, k === 0 ? (u > hit ? { anim: 'faint', u: seg01(u, hit, hit + 1.1) } : acts('idle', t, 99)) : acts('attack', u, 0.5)); me(g, X, k === 1 ? (u > hit ? { anim: 'faint', u: seg01(u, hit, hit + 1.1) } : acts('idle', t, 99)) : acts('attack', u, 0.5));
+        foe(g, X, k === 0 ? (u > hit ? { anim: 'faint', u: seg01(u, hit, hit + 1.1) } : acts('idle', t, 99)) : acts('attack', u, hit - 0.35)); me(g, X, k === 1 ? (u > hit ? { anim: 'faint', u: seg01(u, hit, hit + 1.1) } : acts('idle', t, 99)) : acts('attack', u, hit - 0.35));
         boom(g, k ? NEAR.x : FAR.x, k ? NEAR.y - 54 : FAR.y - 44, (u - hit + 0.05) / 0.45, '#ffd23a', 46);
         label(g, 'コスト ' + cm, 206, 184, '#1c284f', '#ffc83a'); label(g, 'コスト ' + cf, 330, 156, '#1c284f', '#ffc83a');
-        [0, 1].forEach(i => { const x = i ? 200 : 8, w = 176, v = own[i], c = SIDE[i]; plate(g, x, 6, w, 34, '#0b1230', '#02040c'); g.fillStyle = c.col; g.fillRect(x, 6, 22, 34); tx(g, c.jp, x + 11, 24, 16, '#ffffff', { edge: 3 }); g.fillStyle = '#02040c'; g.fillRect(x + 28, 28, 142, 8); g.fillStyle = c.col; g.fillRect(x + 28, 28, 142 * clamp(v / full, 0, 1), 8); tx(g, String(Math.round(v)), x + 170, 18, 17, '#ffffff', { al: 'right', edge: 0 }); tx(g, 'チームの体力', x + 28, 18, 12, '#9dadd8', { al: 'left', edge: 0 });
-          const down = i !== k, val = down ? (k ? cm : cf) : k ? gain(cf, cm) : gain(cm, cf); if (u > 1.25 && u < 3) tx(g, (down ? '−' : '+') + val, x + 120, 58 - ease((u - 1.25) / 0.4) * 4, 24, down ? '#ff8a7a' : '#7fe07f', { edge: 6 }); });
-        say(g, ['相手の子が倒れた！\n相手チームの体力が、コストのぶん減る', 'うちの子が倒れた……\n今度は、こちらが減る番'][k], u);
+        [0, 1].forEach(i => {
+          const x = i ? 200 : 8, w = 176, v = Math.max(0, own[i]), c = SIDE[i], down = i !== k, at = q => Math.round(142 * clamp(q / full, 0, 1)), risk = down && u > hit ? v : v - (i ? cf : cm);
+          plate(g, x, 6, w, 34, '#0b1230', '#02040c'); g.fillStyle = c.col; g.fillRect(x, 6, 22, 34); tx(g, c.jp, x + 11, 24, 16, '#ffffff', { edge: 3 }); g.fillStyle = '#02040c'; g.fillRect(x + 28, 28, 142, 8); g.fillStyle = c.col; g.fillRect(x + 28, 28, at(v), 8);
+          /* いまいる子が倒れたら減る分。対戦画面の得点板と同じ、ななめのしま */
+          g.fillStyle = 'rgba(4,8,22,.66)'; for (let q = 0; q < 8; q++) for (let z = at(risk); z < at(v); z++) if ((z + q) % 5 < 2) g.fillRect(x + 28 + z, 28 + q, 1, 1);
+          tx(g, String(Math.round(v)), x + 170, 18, 17, '#ffffff', { al: 'right', edge: 0 }); tx(g, 'チームの体力', x + 28, 18, 12, '#9dadd8', { al: 'left', edge: 0 });
+          const val = down ? (k ? cm : cf) : k ? gain(cf, cm) : gain(cm, cf); if (u > hit + 0.4 && u < hit + 2.3) tx(g, (down ? '−' : '+') + val, x + 120, 58 - ease((u - hit - 0.4) / 0.4) * 4, 24, down ? '#ff8a7a' : '#7fe07f', { edge: 6 });
+        });
+        if (u < hit) say(g, 'しまの分は、いまいる子が倒れたら減る\n棒がぜんぶしまになったら、次で終わり！', u); else say(g, ['相手の子が倒れた！\n相手チームの体力が、コストのぶん減る', 'うちの子が倒れた……\n今度は、こちらが減る番'][k], u - hit);
       } },
     { title: 'みんなで遊ぶ', lines: [null, '席につかない人は観客席へ。打ったコメントが、試合の上を流れます。'],
       cmd: 'npm run arena',
@@ -1019,18 +1067,20 @@ const StUIMenu = (() => {
   ];
 
   function help(box) {
-    const S = StSave.d, cv = el('canvas.hp-cv'), fig = el('div.hp-f', null, cv), tt = el('h2'), tb = el('div.hp-x'), n = PAGES.length, X = { me: null, foe: null, meCost: 40, foeCost: 52, big: '大技', bigCat: 'ranged' };
+    const S = StSave.d, cv = el('canvas.hp-cv'), fig = el('div.hp-f', null, cv), tt = el('h2'), tb = el('div.hp-x'), n = PAGES.length, X = { me: null, foe: null, meCost: 40, foeCost: 52, big: '大技', bigCat: 'ranged', dear: 99 };
     let i = 0, t = 0, x0 = null;
     S.seenHelp = true; StSave.save();
     const mine = StDex.teamDefs(StDex.ensureTeam(), 1)[0], other = StDex.random(1, 3, { avoid: [mine.uid], src: ['rental'] })[0];
     X.meCost = mine.cost; X.foeCost = other.cost; StDex.images(mine).then(m => { X.me = m; }); StDex.images(other).then(m => { X.foe = m; });
     /* いちばん長く休む技を、実物の中から見本に使う */
     const big = StDex.list.filter(e => e.src === 'rental').map(e => StDex.build({ key: e.key, moves: [] })).filter(Boolean).flatMap(d => d.moves).filter(m => m.kind === 'attack' && StKit.waitOf(m) === LONG && Array.from(m.name).length < 7).sort((a, b) => b.power - a.power)[0]; if (big) { X.big = big.name; X.bigCat = StKit.catOf(big); }
+    /* コストの高い子ばかり並べたら、何体たおれた所で体力が尽きるか。実物のコストから数える */
+    let left = RULE.ownPerMon * FORMATS.single.mons; X.dear = StDex.list.map(e => StDex.build({ key: e.key, moves: [] })).filter(Boolean).map(d => d.cost).sort((a, b) => b - a).findIndex(c => (left -= c) <= 0) + 1 || 99;
     const dots = PAGES.map((p, k) => el('button.hp-d', { type: 'button', 'aria-label': k + 1 + 'ページめ ' + p.title, on: { click: () => { ui('ui_tab'); turn(k); } } }));
-    const prev = btn('まえ', () => turn(i - 1), { cls: 'hp-n' }), next = btn('つぎ', () => (i < n - 1 ? turn(i + 1) : play({ fmt: 'single', level: 0, scn: '', cost: true })), { cls: 'main hp-n' });
+    const prev = btn('まえ', () => turn(i - 1), { cls: 'hp-n' }), next = btn('つぎ', () => (i < n - 1 ? turn(i + 1) : play({ fmt: 'single', level: 0, scn: '', cost: true, quick: true })), { cls: 'main hp-n' });
     function turn(k, quiet) {
-      k = clamp(k, 0, n - 1); const d = Math.sign(k - i); i = k; t = 0; const p = PAGES[k];
-      tt.textContent = p.title; fill(tb, p.cmd ? el('p', null, '1人のPCで ', el('code', null, p.cmd), ' を実行。出てきたQRを、同じWi-Fiのスマホで読みます。') : null, p.lines.filter(Boolean).map(l => el('p', null, l)));
+      k = clamp(k, 0, n - 1); const d = Math.sign(k - i), p = PAGES[k]; i = k; t = 0; if (d && k === n - 1) brace();
+      tt.textContent = p.title; fill(tb, p.cmd ? el('p', null, '1人のPCで ', el('code', null, p.cmd), ' を実行。出てきたQRを、同じWi-Fiのスマホで読みます。') : null, p.lines.filter(Boolean).map(l => el('p', null, typeof l === 'function' ? l(X) : l)));
       dots.forEach((b, j) => { b.classList.toggle('on', j === k); if (j === k) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
       prev.disabled = !k; const s = next.querySelector('span'); s.textContent = k === n - 1 ? 'よわいCPUと戦ってみる' : 'つぎ';
       if (d && !quiet && !calm() && body.animate) body.animate([{ transform: 'translateX(' + d * 40 + 'px)', opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 170, easing: 'cubic-bezier(.2,.9,.3,1)' });
@@ -1040,7 +1090,7 @@ const StUIMenu = (() => {
     body.addEventListener('pointerdown', e => { x0 = [e.clientX, e.clientY]; });
     body.addEventListener('pointerup', e => { if (!x0) return; const dx = e.clientX - x0[0], dy = e.clientY - x0[1]; x0 = null; if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.5) { const k = i - Math.sign(dx); if (k >= 0 && k < n) { ui('ui_tab'); turn(k); } } });
     body.addEventListener('pointercancel', () => { x0 = null; });
-    put(box, head('あそびかた', cnt), el('div.hp', null, body), el('div.hp-b', null, prev, el('div.hp-ds', null, dots), next));
+    put(box, head('あそびかた', cnt), el('div.hp-s', null, body), el('div.hp-b', null, prev, el('div.hp-ds', null, dots), next));
     turn(0, true); song('lobby');
     return {
       tick(dt) {
@@ -1053,12 +1103,15 @@ const StUIMenu = (() => {
   }
 
   /* ============================================================
-     12. 見た目。スマホの縦持ちが基準で、横長と低い画面（横持ち）だけ組み替える
+     12. 見た目。スマホの縦持ちが基準で、横長と低い画面（横持ち）だけ組み替える。
+     どの画面のCSSも同じ1枚に載る。.hp や .ch のような短い名前は対戦画面と取り合いになって
+     両方が化けたけん、よその部品が使っとる名前には必ず前後を付ける
      ============================================================ */
   StKit.css('menu', `
     .scr[data-screen=solo],.scr[data-screen=challenge],.scr[data-screen=opt],.scr[data-screen=help]{background:#080c1c linear-gradient(#101a3c,#080c1c 460px) no-repeat;}
     .btn.mn-back{min-width:46px;min-height:44px;font-size:19px;}
-    .mn-bg{position:absolute;left:0;top:0;}
+    .mn-brace{position:fixed;inset:0;z-index:9000;touch-action:none;}
+    .mn-bgs{position:absolute;inset:0;overflow:hidden;} .mn-bg{position:absolute;left:0;top:0;}
     .mn-par,.mn-dm{position:absolute;left:0;top:0;width:100%;height:100%;}
     .mn-dm{pointer-events:none;}
     .mn-par,.mn-ring,.po-cv,.ch-cv,.hp-cv{image-rendering:auto;}
@@ -1074,7 +1127,7 @@ const StUIMenu = (() => {
 
     /* --- タイトル --- */
     .tt{background:#0a1130;}
-    .tt-head{position:absolute;left:0;right:0;top:calc(var(--top,40px) + var(--safe-t));display:flex;justify-content:center;pointer-events:none;animation:ttlogo .5s cubic-bezier(.2,1.4,.4,1);}
+    .tt-head{position:absolute;left:4%;right:4%;top:calc(var(--top,40px) + var(--safe-t));display:flex;justify-content:center;pointer-events:none;animation:ttlogo .5s cubic-bezier(.2,1.4,.4,1);}
     @keyframes ttlogo{from{transform:translateY(-30px) scale(.86);opacity:0;}}
     .tt-shade{position:absolute;inset:0;pointer-events:none;}
     .tt[data-lay=tall] .tt-shade{background:linear-gradient(transparent 58%,rgba(5,9,24,.42) 70%,rgba(5,9,24,.9) 82%,#070b18);}
@@ -1105,6 +1158,8 @@ const StUIMenu = (() => {
     .tt[data-lay=wide]:not(.low) .tt-menu>.cool{grid-column:1;font-size:24px;}
     .tt[data-lay=wide]:not(.low) .tt-menu>.hot{grid-column:3;font-size:24px;}
     .tt[data-lay=wide]:not(.low) .tt-menu>.tt-s{grid-row:2;}
+    /* 横長では、名札の後ろに投光器の白が来ることがある。下地を敷かんと名前が読めん */
+    .tt[data-lay=wide]:not(.low) .tt-tag{left:10px;top:calc(var(--safe-t) + 8px);background:rgba(5,9,24,.8);}
     @media (min-width:1600px) and (min-height:900px){
       .tt[data-lay=wide] .tt-menu{width:1320px!important;gap:16px 20px!important;}
       .tt[data-lay=wide] .tt-menu>.tt-go{min-height:112px!important;font-size:40px!important;}
@@ -1112,10 +1167,11 @@ const StUIMenu = (() => {
       .tt[data-lay=wide] .tt-menu .tt-s,.tt[data-lay=wide] .tt-help .btn{font-size:22px;min-height:58px;}
       .tt[data-lay=wide] .tt-menu .sub{font-size:17px;}
       .tt[data-lay=wide] .tt-tip{font-size:16px;}
-      .tt[data-lay=wide] .tt-tag{font-size:20px;}
-      .tt[data-lay=wide] .tt-tag>i{font-size:16px;}
+      .tt[data-lay=wide] .tt-tag{font-size:26px;min-height:56px;gap:12px;padding:0 16px;}
+      .tt[data-lay=wide] .tt-tag>i{font-size:20px;}
+      .tt[data-lay=wide] .tt-rec{font-size:21px;}
     }
-    .tt.low .tt-head{right:46%;}
+    .tt.low .tt-head{left:0;right:46%;}
     .tt.low .tt-menu{right:0;top:0;bottom:0;width:46%;gap:8px 7px;margin-right:12px;align-content:center;}
     .tt.low .tt-menu.fresh{row-gap:20px;}
     .tt.low .tt-menu>*{min-height:52px;}
@@ -1128,29 +1184,29 @@ const StUIMenu = (() => {
     .so{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;padding:12px 11px calc(8px + var(--safe-b));}
     .so-g{flex:1 1 auto;display:grid;grid-template-rows:1.55fr 1fr 1fr 1fr;gap:12px;min-height:430px;max-height:900px;width:100%;max-width:1140px;margin:0 auto;}
     .so-r{padding:10px 0 2px;}
-    .so-r b,.po b{font-weight:400;}
-    .po{position:relative;display:block;margin:3px;padding:0;border:0;background:var(--f);color:var(--text);text-align:left;cursor:pointer;box-shadow:0 -3px 0 0 #02040c,0 3px 0 0 #02040c,-3px 0 0 0 #02040c,3px 0 0 0 #02040c;transition:filter .12s;}
-    .po::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 3px 0 rgba(255,255,255,.24),inset 0 -4px 0 rgba(0,0,0,.36);}
-    .po:hover{filter:brightness(1.12);}
-    .po:active{transform:translateY(2px);}
-    .po:focus-visible,.ch-c:focus-visible,.pk:focus-visible,.hs-t:focus-visible,.hp-d:focus-visible{outline:3px solid var(--gold);outline-offset:3px;}
-    .po.hero{box-shadow:0 -3px 0 0 var(--gold),0 3px 0 0 var(--gold),-3px 0 0 0 var(--gold),3px 0 0 0 var(--gold);}
+    .so-r b,button.po b{font-weight:400;}
+    button.po{position:relative;display:block;margin:3px;padding:0;border:0;background:var(--f);color:var(--text);text-align:left;cursor:pointer;box-shadow:0 -3px 0 0 #02040c,0 3px 0 0 #02040c,-3px 0 0 0 #02040c,3px 0 0 0 #02040c;transition:filter .12s;}
+    button.po::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 3px 0 rgba(255,255,255,.24),inset 0 -4px 0 rgba(0,0,0,.36);}
+    button.po:hover{filter:brightness(1.12);}
+    button.po:active{transform:translateY(2px);}
+    button.po:focus-visible,.ch-c:focus-visible,.su-k:focus-visible,.hs-t:focus-visible,.hp-d:focus-visible{outline:3px solid var(--gold);outline-offset:3px;}
+    button.po.hero{box-shadow:0 -3px 0 0 var(--gold),0 3px 0 0 var(--gold),-3px 0 0 0 var(--gold),3px 0 0 0 var(--gold);}
     .po-cv{position:absolute;inset:0;width:100%;height:100%;}
     .po-t{position:absolute;left:0;top:0;bottom:0;width:70%;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:8px 0 11px 15px;background:linear-gradient(90deg,var(--f) 30%,transparent);text-shadow:0 2px 0 rgba(2,4,12,.75);}
     .po-t>b{font-size:21px;line-height:1.3;letter-spacing:1px;}
     .po-n{font-size:13px;line-height:1.45;color:#dfe6ff;}
-    .po.hero .po-t>b{font-size:27px;color:#ffe08a;}
-    .po.hero .po-t{width:74%;}
+    button.po.hero .po-t>b{font-size:27px;color:#ffe08a;}
+    button.po.hero .po-t{width:74%;}
     .po-pips{display:flex;gap:6px;margin:9px 0 8px 2px;text-shadow:none;}
     .po-pips .mn-cr{width:22px;height:22px;font-size:14px;}
     .po-s{align-self:flex-start;padding:2px 9px 3px;background:rgba(2,4,12,.62);color:var(--gold);font-size:14px;}
-    @media (max-width:379px){ .po-pips{gap:4px;} .po-pips .mn-cr{width:20px;height:20px;font-size:13px;} .po-n{font-size:12px;} .po.hero .po-t>b{font-size:25px;} }
+    @media (max-width:379px){ .po-pips{gap:4px;} .po-pips .mn-cr{width:20px;height:20px;font-size:13px;} .po-n{font-size:12px;} button.po.hero .po-t>b{font-size:25px;} }
     @media (min-width:680px) and (orientation:landscape){
       .so{padding:14px 18px calc(8px + var(--safe-b));}
       .so-g{grid-template-columns:1.25fr 1fr;grid-template-rows:repeat(3,1fr);min-height:264px;max-height:640px;margin:auto;}
       .so-g>.hero{grid-row:1/-1;}
-      .po.hero .po-t{justify-content:flex-end;width:100%;padding:0 16px 20px 20px;background:linear-gradient(transparent 56%,rgba(40,20,2,.78) 78%,rgba(40,20,2,.94));}
-      .po.hero .po-t>b{font-size:34px;}
+      button.po.hero .po-t{justify-content:flex-end;width:100%;padding:0 16px 20px 20px;background:linear-gradient(transparent 56%,rgba(40,20,2,.78) 78%,rgba(40,20,2,.94));}
+      button.po.hero .po-t>b{font-size:34px;}
       .po-pips{gap:9px;}
       .po-pips .mn-cr{width:26px;height:26px;font-size:16px;}
     }
@@ -1158,8 +1214,8 @@ const StUIMenu = (() => {
       .so{padding:8px 12px calc(4px + var(--safe-b));}
       .so-g{gap:9px;}
       .so-r{padding:5px 0 0;}
-      .po.hero .po-t{padding-bottom:12px;background:linear-gradient(90deg,rgba(40,20,2,.9) 34%,transparent 74%);}
-      .po.hero .po-t>b{font-size:27px;}
+      button.po.hero .po-t{padding-bottom:12px;background:linear-gradient(90deg,rgba(40,20,2,.9) 34%,transparent 74%);}
+      button.po.hero .po-t>b{font-size:27px;}
       .po-t>b{font-size:19px;}
       .po-pips{margin:5px 0 6px 2px;}
     }
@@ -1175,9 +1231,9 @@ const StUIMenu = (() => {
     .rg-b{position:absolute;left:8px;top:8px;padding:2px 10px 3px;background:rgba(4,7,20,.82);color:var(--text);font-size:13px;line-height:1.4;}
     .fm-l{color:var(--gold);font-size:15px;margin-bottom:2px;}
     .fm>.small{margin:3px 4px 0;}
-    .pks{display:flex;flex-wrap:wrap;gap:9px;padding:3px;}
-    .pk{min-height:44px;padding:5px 13px 7px;border:0;background:#0a1024;color:var(--dim);cursor:pointer;font-size:15px;line-height:1.2;box-shadow:0 -3px 0 0 var(--line),0 3px 0 0 var(--line),-3px 0 0 0 var(--line),3px 0 0 0 var(--line);}
-    .pk.on{background:var(--gold);color:#2c1a00;box-shadow:0 -3px 0 0 #4a2c02,0 3px 0 0 #4a2c02,-3px 0 0 0 #4a2c02,3px 0 0 0 #4a2c02,inset 0 3px 0 rgba(255,255,255,.5),inset 0 -3px 0 rgba(140,80,0,.4);}
+    .su-ks{display:flex;flex-wrap:wrap;gap:9px;padding:3px;}
+    .su-k{min-height:44px;padding:5px 13px 7px;border:0;background:#0a1024;color:var(--dim);cursor:pointer;font-size:15px;line-height:1.2;box-shadow:0 -3px 0 0 var(--line),0 3px 0 0 var(--line),-3px 0 0 0 var(--line),3px 0 0 0 var(--line);}
+    .su-k.on{background:var(--gold);color:#2c1a00;box-shadow:0 -3px 0 0 #4a2c02,0 3px 0 0 #4a2c02,-3px 0 0 0 #4a2c02,3px 0 0 0 #4a2c02,inset 0 3px 0 rgba(255,255,255,.5),inset 0 -3px 0 rgba(140,80,0,.4);}
     .tl{margin:3px;padding:6px 6px 8px 12px;background:#0f1733;box-shadow:0 -3px 0 0 var(--line),0 3px 0 0 var(--line),-3px 0 0 0 var(--line),3px 0 0 0 var(--line);}
     .tl-t{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:3px;font-size:17px;}
     .tl-t .btn{flex:none;min-height:44px;padding-left:16px;padding-right:16px;}
@@ -1190,19 +1246,19 @@ const StUIMenu = (() => {
     .hs-a input{flex:1 1 0;min-width:0;}
     .hs-a .seg{flex:none;width:118px;}
     .hs-t{display:flex;align-items:center;gap:8px;width:calc(100% - 6px);min-height:48px;margin:3px;padding:4px 9px;border:0;background:#0a1024;color:var(--text);text-align:left;cursor:pointer;font-size:14px;line-height:1.35;box-shadow:0 0 0 2px #26346a;}
-    .hs-t .tm-strip{flex:none;}
+    .hs-n{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:3px;}
     .hs-t>.gold{flex:none;font-size:13px;}
     .hs-o{display:block;color:var(--dim);font-size:12px;}
     .sheet.su>header .btn{min-height:44px;}
     .sheet.su>header{padding-top:7px;padding-bottom:5px;}
-    .hs-t.pick{min-height:58px;font-size:16px;}
-    .hs-t.pick.on{box-shadow:0 0 0 3px var(--gold);background:#2a2208;}
+    .hs-t.hs-p{min-height:58px;font-size:16px;}
+    .hs-t.hs-p.on{box-shadow:0 0 0 3px var(--gold);background:#2a2208;}
     .hs-e{color:#ffb0a4;}
     @media (min-width:760px) and (min-height:560px){
       .sheet.su{max-width:1000px;}
       .su-g{display:grid;grid-template-columns:47% 1fr;gap:18px;}
-      .su-l{display:flex;flex-direction:column;gap:14px;}
-      .rg{top:0;margin:3px;box-shadow:0 -3px 0 0 #02040c,0 3px 0 0 #02040c,-3px 0 0 0 #02040c,3px 0 0 0 #02040c;}
+      .su-l{display:flex;flex-direction:column;gap:14px;position:sticky;top:0;align-self:start;}
+      .rg{position:relative;top:0;margin:3px;box-shadow:0 -3px 0 0 #02040c,0 3px 0 0 #02040c,-3px 0 0 0 #02040c,3px 0 0 0 #02040c;}
       .rg .mn-ring{height:auto;aspect-ratio:16/10;}
       .sheet.su>footer{justify-content:flex-end;}
       .sheet.su>footer>*{flex:0 1 380px;}
@@ -1215,13 +1271,13 @@ const StUIMenu = (() => {
       .sheet.su>footer{padding:4px 10px calc(5px + var(--safe-b));}
       .sheet.su>footer .btn{min-height:50px;}
       .su-g{display:grid;grid-template-columns:42% 1fr;gap:14px;}
-      .su-l{display:flex;flex-direction:column;gap:12px;}
-      .rg{top:0;margin:3px;}
+      .su-l{display:flex;flex-direction:column;gap:12px;position:sticky;top:0;align-self:start;}
+      .rg{position:relative;top:0;margin:3px;}
       .rg .mn-ring{height:32vh;aspect-ratio:auto;}
     }
 
     /* --- 四皇チャレンジ --- */
-    .ch{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+    .ch-w{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;}
     .ch-p{flex:none;font-size:15px;color:var(--dim);padding-right:6px;}
     .ch-p b{font-weight:400;font-size:20px;}
     .ch-g{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:100%;max-width:1000px;margin:0 auto;padding:10px 10px 12px;}
@@ -1260,7 +1316,8 @@ const StUIMenu = (() => {
     .ch-tier.t3 .ch-s:not(.off){top:auto;bottom:100%;right:0;}
     .ch-b{flex:none;display:flex;gap:10px;justify-content:center;padding:8px 10px calc(10px + var(--safe-b));background:#0e1630;border-top:3px solid #02040c;}
     .ch-b .btn{flex:1 1 0;max-width:460px;}
-    @media (max-width:379px){ .ch-tier.t4 .ch-n{padding:4px 6px 0;font-size:13px;} .ch-tier.t4 .ch-f{padding:0 6px 6px;} }
+    @media (max-width:679px){ .ch-tier.t3 canvas.ch-s.off{top:32px;right:7px;} }
+    @media (max-width:379px){ .ch-s:not(.off){padding:2px 6px 3px;font-size:11px;} .ch-tier.t4 .ch-n{padding:4px 6px 0;font-size:13px;} .ch-tier.t4 .ch-f{padding:0 6px 6px;} }
     @media (min-width:680px){
       .ch-tier.t4{grid-template-columns:repeat(4,minmax(0,1fr));}
       .ch-tier.t3{gap:12px;max-width:760px;}
@@ -1354,7 +1411,7 @@ const StUIMenu = (() => {
     }
 
     /* --- あそびかた --- */
-    .hp{flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;}
+    .hp-s{flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;}
     .hp-p{min-height:100%;display:flex;flex-direction:column;align-items:center;gap:14px;padding:max(10px,calc(50vh - 372px)) 10px 8px;touch-action:pan-y;user-select:none;-webkit-user-select:none;}
     .hp-f{flex:none;width:min(100%,560px,calc((100vh - 318px)*1.3334));margin:3px;box-shadow:0 -3px 0 0 var(--line2),0 3px 0 0 var(--line2),-3px 0 0 0 var(--line2),3px 0 0 0 var(--line2);background:#0c1430;}
     .hp-cv{width:100%;height:auto;aspect-ratio:4/3;}
@@ -1385,14 +1442,28 @@ const StUIMenu = (() => {
     @media (orientation:landscape) and (max-height:480px){
       .scr[data-screen=help] .bar{min-height:46px;padding-top:var(--safe-t);padding-bottom:0;}
       .hp-p{gap:16px;padding:7px 12px;}
-      .hp-f{width:min(54%,calc((100vh - 128px)*1.3334));}
+      .hp-f{width:min(54%,calc((100vh - 133px)*1.3334));}
       .hp-t h2{font-size:21px;margin-bottom:6px;}
       .hp-x{font-size:14px;line-height:1.55;gap:6px;min-height:0;}
       .hp-b{padding-top:0;padding-bottom:calc(2px + var(--safe-b));}
       .hp-n{min-height:46px;}
     }
+    /* テレビや大きなモニタ。離れて見ても読めるように、中身ごと大きくする（キャンバスの細かさは zoomOf が合わせる） */
+    @media (min-width:1600px) and (min-height:900px){ .so,.op,.sheet.su{zoom:1.4;} .ch-w,.ch-b{zoom:1.2;} .sheet.su.vs{zoom:1.08;} .so-g{flex:0 1 620px;margin:auto;} }
+    /* 約束の360より狭い端末。並びは変えず、字が半端な所で折れるんだけ止める */
+    @media (max-width:340px){
+      .tt-menu>.tt-s,.tt-help .btn{font-size:15px;padding-left:0;padding-right:0;}
+      .su .seg button,.op .seg button{padding-left:1px;padding-right:1px;font-size:14px;}
+      .po-t>b{font-size:19px;letter-spacing:0;}
+      .ch-tier.t3 .mn-cr{display:none;}
+      .ch-c[data-st=next] .mn-cr{display:none;}
+      .ch-tier.t3 .ch-n{font-size:11px;}
+      .ch-tier.t3 .ch-f{word-break:keep-all;}
+      .hp-f{width:min(100%,calc((100vh - 368px)*1.3334));} .hp-t h2{font-size:20px;margin-bottom:3px;} .hp-x{font-size:14px;line-height:1.5;gap:4px;}
+    }
     @media (prefers-reduced-motion:reduce){.tt-head,.tt-tip,.mn-cr.now,.ch-c,.ch-c.fresh,.hl-t b,.hl-cr{animation:none!important;}}
   `);
 
-  return { screens: { title, solo, challenge, opt: options, help }, logo, face: bust };
+  const calmly = f => (box, a) => { if (StApp.ready) brace(); return f(box, a); };      // 起動した直後だけは、すぐ押せるほうがよい
+  return { screens: { title: calmly(title), solo: calmly(solo), challenge: calmly(challenge), opt: calmly(options), help: calmly(help) }, logo, face: bust };
 })();
