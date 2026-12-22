@@ -50,6 +50,21 @@ function watcher() {
     /* 体力の数字は、1字ずつ下絵から貼る（canvas には字として出てこん）。まとめて渡される所で横取りする */
     const D = StStage.prototype.digits, nums = W.nums = new Set();
     StStage.prototype.digits = function (g, s, ...a) { nums.add(String(s)); return D.call(this, g, s, ...a); };
+    /* 舞台に飛ぶ数字（ダメージ・回復・割合）は出さん約束。枠の「いま/満タン」(digits)・枠の下絵 (cardArt)・所持コストの札 (purse) の外で描いた数だけを拾う */
+    const fly = W.fly = new Set(); let inside = 0;
+    for (const k of ['digits', 'cardArt']) { const f = StStage.prototype[k]; StStage.prototype[k] = function (...a) { inside++; try { return f.apply(this, a); } finally { inside--; } }; }
+    /* 所持コストの残りは、みんなに見えとる決まりの数。これが減る札だけは数えん */
+    const T = StStage.prototype.purse;
+    StStage.prototype.purse = function (...a) {
+      const r = T.apply(this, a);
+      for (const c of this.cues) if (c.purse != null && !c.__free) { const d = c.draw; c.__free = true; c.draw = function (...b) { inside++; try { return d.apply(this, b); } finally { inside--; } }; }
+      return r;
+    };
+    const U = StStage.prototype.update;
+    StStage.prototype.update = function (...a) {
+      const I = this.ink; if (I && !I.__fly) { const put = I.put; I.__fly = true; I.put = function (g, s, ...b) { if (!inside && /^[+\-−]?\d+[%％]?$|^[%％]$/.test(String(s))) fly.add(String(s)); return put.call(this, g, s, ...b); }; }
+      return U.apply(this, a);
+    };
     const make = StLocal.create;
     StLocal.create = o => { const s = make(o); W.truth = s.match; W.session = s; W.over = null; s.on('over', r => { W.over = r; }); delete s.match; return s; };   // 画面が裏口（match）をのぞいとったら、ここで落ちる
   });
@@ -163,9 +178,10 @@ async function finish(page, t, seed, ms) {
   await at(page, 'battle');
   await page.evaluate(pilot, seed); await page.evaluate(secrets);
   const done = await page.waitForFunction(() => { const c = StApp.current; return StApp.screen === 'battle' && c.state && c.state.over && !c.state.playing && document.querySelector('.rs-t'); }, null, { timeout: ms || 100000 }).then(() => true, () => false);
-  const r = await page.evaluate(() => { const P = __p, W = __w; P.stop = true; return { did: P.did, bad: P.bad, turn: W.truth ? W.truth.st.turn : 0, win: W.truth ? W.truth.st.winner : null, title: (document.querySelector('.rs-t') || {}).innerText || '', ink: [...(W.ink.get('bt-cv') || new Map())] }; });
+  const r = await page.evaluate(() => { const P = __p, W = __w; P.stop = true; return { did: P.did, bad: P.bad, fly: [...W.fly].slice(0, 12), turn: W.truth ? W.truth.st.turn : 0, win: W.truth ? W.truth.st.winner : null, title: (document.querySelector('.rs-t') || {}).innerText || '', ink: [...(W.ink.get('bt-cv') || new Map())] }; });
   t.ok(done, '決着まで行く', { turn: r.turn, did: r.did, 画面: await where(page) });
   t.ok(!r.bad.length, '見せん約束のものは出とらん', r.bad);
+  t.ok(!r.fly.length, '舞台にダメージや割合の数字が飛ばん', r.fly);
   return r;
 }
 

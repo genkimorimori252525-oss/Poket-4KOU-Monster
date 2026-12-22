@@ -29,11 +29,15 @@ const StStage = (() => {
 
   /* 演出の秒（速さ×1 の時）。手ざわりを変えたい時はここだけ見ればよい */
   const SEC = {
-    call: 0.12, prep: 0.27, prepMax: 0.30,   // 名乗り ／ 構え（溜めの長い技ほど少し長い）
-    reach: 1.12,                             // 発射から当たるまでの上限。遅い技は早回しして収める
-    after: 0.5, afterTight: 0.4, afterShort: 0.34,   // 当たった後の余韻。2体以上並ぶ形は、次の子が控えとるぶん短く
+    call: 0.42, callTight: 0.24,             // 名乗り。技の名前を読むまでの間（2体以上並ぶ形は、手数が多いぶん短く）
+    prep: 0.27, prepMax: 0.30, big: 0.16, bigTight: 0.08,    // 構え（溜めの長い技ほど少し長い） ／ 大技は、さらにこれだけ溜める
+    hush: 0.13, freeze: 0.08,                // 大技だけ：放つ直前の、息をのむ間 ／ 放つ瞬間の時間止め
+    dash: 0.15, close: 0.42,                 // 近接：相手の目の前まで踏みこむ ／ 着いてから当たるまでの上限
+    reach: 0.92, shot: 0.7, beam: 0.38, aid: 0.75, wide: 1.12,   // 発射から当たるまでの上限（遠隔 ／ 弾 ／ 光線 ／ 補助 ／ 画面いっぱいの技）。遅い技は早回しして収める
+    touch: 0.9,                              // 弾は、体の真ん中まで進む前に当てる。最後まで進めると、相手の顔の前で弾がもたつく
+    after: 0.95, afterTight: 0.6, savor: 0.3, savorTight: 0.12, afterShort: 0.36,   // 当たった後の余韻。体力の棒が減り終わるまでは、次の子を動かさん。savor＝読み勝ち・連携・こらえた時は、もう少し味わわせる
     chain: 0.16, cue: 0.5,                   // 軽い合図：続く時のずらし ／ 最後の1つを見せる時間
-    send: 0.3, sendEnd: 1.0,                 // 続けて出す時のずらし ／ 最後の1体が降りて鳴くまで
+    send: 0.3, sendEnd: 1.0, landMax: 1.4,   // 続けて出す時のずらし ／ 最後の1体が降りて鳴くまで ／ 着地のコマ割りが長い子を待つ上限
     begin: 1.75, shout: 1.15,                // 号令は1人なら大きく1.15秒。続いたら帯を重ねて、1人ふえるごとに少しだけ伸ばす
     shoutMore: 1.0, shoutStep: 0.17, quarter: 1.0, out: 0.55, outRoyal: 1.15, end: 2.3
   };
@@ -54,21 +58,22 @@ const StStage = (() => {
   const PLACE = {
     single: {
       fz: 1,
-      near: [{ cx: 120, y: 198, s: 104, rx: 78, ry: 22, box: [226, 160, 152, 45] }],
-      far: [{ cx: 258, y: 111, s: 80, rx: 60, ry: 17, box: [6, 6, 146, 45] }]
+      near: [{ cx: 120, y: 198, s: 104, rx: 78, ry: 22, box: [226, 157, 152, 49] }],
+      far: [{ cx: 258, y: 111, s: 80, rx: 60, ry: 17, box: [6, 6, 146, 49] }]
     },
     double: {
       fz: 0.84,
-      near: [{ cx: 74, y: 199, s: 84, rx: 54, ry: 15, box: [226, 135, 152, 36] }, { cx: 166, y: 206, s: 84, rx: 54, ry: 15, box: [226, 174, 152, 36] }],
-      far: [{ cx: 214, y: 107, s: 64, rx: 42, ry: 12, box: [150, 4, 112, 37] }, { cx: 316, y: 117, s: 64, rx: 42, ry: 12, box: [266, 4, 112, 37] }]
+      near: [{ cx: 74, y: 199, s: 84, rx: 54, ry: 15, box: [226, 131, 152, 40] }, { cx: 166, y: 206, s: 84, rx: 54, ry: 15, box: [226, 173, 152, 40] }],
+      far: [{ cx: 214, y: 109, s: 64, rx: 42, ry: 12, box: [150, 2, 112, 40] }, { cx: 316, y: 118, s: 64, rx: 42, ry: 12, box: [266, 2, 112, 40] }]
     },
     royal: {
       fz: 0.8,
       near: [{ cx: 78, y: 200, s: 96, rx: 62, ry: 17, box: [226, 166, 152, 40] }],
-      far: [{ cx: 160, y: 112, s: 58, rx: 37, ry: 10, box: [116, 4, 86, 37] }, { cx: 247, y: 118, s: 58, rx: 37, ry: 10, box: [204, 4, 86, 37] }, { cx: 334, y: 112, s: 58, rx: 37, ry: 10, box: [292, 4, 86, 37] }]
+      far: [{ cx: 156, y: 113, s: 58, rx: 37, ry: 10, box: [104, 2, 90, 40] }, { cx: 246, y: 119, s: 58, rx: 37, ry: 10, box: [198, 2, 90, 40] }, { cx: 337, y: 113, s: 58, rx: 37, ry: 10, box: [292, 2, 90, 40] }]
     }
   };
   const BASE = { near: 104, far: 80 };       // 戦闘画面（battle.tpl.html の LAY_A / LAY_E）の大きさ。個体の dy はこの大きさで調整してある
+  const DEEP = 350;                          // 画面いっぱいの技を描く紙の高さ。持ち上げても下に隙間が出ん長さ
   const LINE = 138;                          // 突進系 ANIMS の dx が前提にしとる、手前と奥の横の距離（258−120）
 
   const sat = v => clamp(v, 0, 1);
@@ -145,15 +150,13 @@ const StStage = (() => {
     white: { fill: '#ffffff', edge: NAVY, w: 2 },
     soft: { fill: '#dfe6ff', edge: NAVY, w: 1.6 },
     gold: { fill: ['#fffbe0', '#ffc021'], edge: '#3a2205', w: 2.2 },
-    dmg: { fill: ['#ffffff', '#ffd9a0'], edge: '#3a0a12', w: 2 },
-    dmgBig: { fill: ['#fff7c0', '#ff7a1e'], edge: '#45060c', w: 2.6 },
-    heal: { fill: ['#f4ffe8', '#5fe07c'], edge: '#0a3a1c', w: 2 },
+    ko: { fill: ['#fff7c0', '#ff7a1e'], edge: '#45060c', w: 2.6 },
     dim: { fill: '#aab4d6', edge: NAVY, w: 1.6 },
     red: { fill: ['#ffe0d8', '#ff5a4a'], edge: '#3a0608', w: 2.2 },
     ink: { fill: '#20242e', edge: null, w: 0 }
   };
   class Ink {
-    constructor() { this.m = new Map(); this.k = 2; this.ver = 0; this.q = mkCv(4, 4).getContext('2d'); }
+    constructor() { this.m = new Map(); this.k = 2; this.ver = 0; this.q = mkCv(4, 4).getContext('2d'); this.log = null; }
     clear() { this.m.clear(); this.ver++; }
     width(text, px) { this.q.font = px + FACE; return this.q.measureText(text).width; }
     /* st は INK の名前か {fill, edge, w}。色を変えたい時は毎回同じ形で渡す */
@@ -182,6 +185,10 @@ const StStage = (() => {
       const al = o && o.al != null ? o.al : 1;
       if (al <= 0.01) return;
       const pre = g.globalAlpha; g.globalAlpha = pre * al;
+      if (this.log && pre * al > 0.3) {                // 札の字がいま画面のどこにあるか（words）。覚えるのは読ませる字だけ
+        const m = g.getTransform(), k = this.k, z = m.a / k, w = c.w * sx * z, h = c.h * sy * z, X = x + c.w * sx * (0.5 - a);
+        this.log.push([(m.a * X + m.c * y + m.e) / k - w / 2, (m.b * X + m.d * y + m.f) / k - h / 2, w, h]);
+      }
       if (o && (o.r || o.sk)) { g.save(); g.translate(x, y); if (o.r) g.rotate(o.r); if (o.sk) g.transform(1, 0, o.sk, 1, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(c.cv, -c.w * sx * a, -c.h * sy / 2, c.w * sx, c.h * sy); g.restore(); }
       else if (sx === 1 && sy === 1) { const k = this.k; g.drawImage(c.cv, Math.round((x - c.w * a) * k) / k, Math.round((y - c.h / 2) * k) / k, c.w, c.h); }
       else { const sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(c.cv, x - c.w * sx * a, y - c.h * sy / 2, c.w * sx, c.h * sy); g.imageSmoothingEnabled = sm; }
@@ -193,7 +200,7 @@ const StStage = (() => {
      3. 四皇モンの絵
      ============================================================ */
   /* 1枚の絵に、縁・見えとる範囲・顔のあたりを付けて覚える。
-     写真は背景が抜いてあるだけで縁が無いけん、濃い紺の線を1本まわして背景に埋もれんようにする。
+     写真は背景が抜いてあるだけで縁が無いけん、紺の線と、その外に明るい線をまわす（黒っぽい写真は、紺の線だけやと客席に沈む）。
      x0〜y1 は元の絵の中の割合。戦闘画面と同じく「正方形に引き伸ばす」決まりなので、割合で持つのが一番ずれん */
   const dressed = new WeakMap();
   function dress(im, photo) {
@@ -209,16 +216,15 @@ const StStage = (() => {
     /* 顔のあたり＝見えとる範囲の上4割の重心 */
     let fx = 0, n = 0; const yc = y0 + (y1 - y0) * 0.4;
     for (let y = y0; y <= yc; y++) for (let x = x0; x <= x1; x++) if (d[(y * N + x) * 4 + 3] > 40) { fx += x; n++; }
-    const pad = photo ? 2 : 0;
+    const pad = photo ? 4 : 0;
     const ax = Math.max(0, Math.floor(x0 / N * sw) - 1), ay = Math.max(0, Math.floor(y0 / N * sh) - 1);
     const bx = Math.min(sw, Math.ceil((x1 + 1) / N * sw) + 1), by = Math.min(sh, Math.ceil((y1 + 1) / N * sh) + 1);
     const cv = mkCv(bx - ax + pad * 2, by - ay + pad * 2), g = cv.getContext('2d');
     g.imageSmoothingEnabled = false;
     const body = () => g.drawImage(im, ax, ay, bx - ax, by - ay, pad, pad, bx - ax, by - ay);
     if (photo) {
-      const s = paintOver(im, '#10183a'); g.globalAlpha = 0.8;
-      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) g.drawImage(s, ax, ay, bx - ax, by - ay, pad + dx, pad + dy, bx - ax, by - ay);
-      g.globalAlpha = 1;
+      const ring = (col, r, n) => { const s = paintOver(im, col); for (let i = 0; i < n; i++) { const an = i / n * TAU; g.drawImage(s, ax, ay, bx - ax, by - ay, pad + Math.cos(an) * r, pad + Math.sin(an) * r, bx - ax, by - ay); } };
+      ring('#eef3ff', 2.9, 16); ring('#10183a', 1.5, 12);
     }
     body();
     o = {
@@ -248,23 +254,29 @@ const StStage = (() => {
 
   class Actor {
     constructor(id, def, side, seat) {
-      this.id = id; this.def = def; this.side = side; this.seat = seat; this.name = def.name; this.look = def.look || {};
+      this.id = id; this.side = side; this.seat = seat;
+      this.masked = !!def.anon;                                       // 選出で伏せとる子。出てくるまで、だれか分からん
+      this.late = false; this.debut = false;
       const s = def.stats || {};
       this.power = clamp((+s.atk || 50) / 100, 0, 1);                 // 技の絵の大きさ（fx.powerVisual）に使う
       this.shotScale = 0.60 + (+s.spd || 50) / 100 * 0.90;            // 弾の速さは撃った子の素早さから（戦闘画面と同じ式）
-      this.im = null; this.L = null; this.near = false; this.dir = -1; this.mv = 1; this.fit = 1; this.body = null;
+      this.L = null; this.near = false; this.dir = -1; this.mv = 1; this.fit = 1; this.body = null;
       /* 見せとる数字。最後は必ず batch.view と揃う */
-      this.slot = -1; this.dead = false; this.hp = 0; this.max = 1; this.st = null; this.buffs = {}; this.trap = 0; this.cd = []; this.told = null;
-      this.bar = 0; this.tail = 0; this.wait = 0;                     // HPの棒（白い残りは少し待って追う）
+      this.slot = -1; this.dead = false; this.hp = 0; this.max = 1; this.st = null; this.buffs = {}; this.trap = 0; this.cd = []; this.moves = []; this.hid = false; this.told = null;
+      this.bar = 0; this.tail = 0; this.wait = 0;                     // HPの棒（減った分は白く残して、少し待ってから消す）
+      this.pang = 0; this.shy = 0;                                    // 枠の「いたっ」の赤い縁 ／ 今の技に関係ない子を沈める度合い
       this.card = { key: '', cv: null, u: 0 };                        // 情報の枠（出し入れは u 0〜1）
       this.shout = null;
+      this.wear(def, { im: null, voice: null });
       this.rest();
     }
+    /* 名前・絵・声を着せる */
+    wear(def, o) { this.def = def; this.name = def.name; this.look = def.look || {}; this.im = o.im; this.voice = o.voice; this.card.key = ''; }
     get on() { return this.slot >= 0; }
     /* 体の動きだけを、棒立ちに戻す */
     rest() {
       this.anim = 'idle'; this.t = hash3(this.id, 3, 9); this.durOv = null; this.pend = []; this.trail = []; this.seqT = null; this.cryT = null; this.charging = false;
-      this.aim = null; this.run = 0; this.hop = 0; this.face = this.dir; this.flip = false; this.white = 0; this.sink = 0; this.beam = 0; this.small = 0; this.jolt = 0; this.ghost = 0; this.top = false; this.gone = false; this.joy = false;
+      this.aim = null; this.run = 0; this.hop = 0; this.face = this.dir; this.flip = false; this.white = 0; this.sink = 0; this.beam = 0; this.small = 0; this.jolt = 0; this.ghost = 0; this.lunge = 0; this.mark = null; this.top = false; this.gone = false; this.joy = false;
       this.shift = null; this.landed = false; this.glow = null; this.stiff = false; this.veil = '';
     }
     put(L, near, tight) {
@@ -277,7 +289,7 @@ const StStage = (() => {
       this.fit = 1;
       if (!o || !L) return;
       const p = o.p, w0 = L.s * (+this.look.scale || 1) * (+this.cfg(o.key).scale || 1);
-      if (tight) this.fit = Math.min(1, L.s * 1.16 / Math.max(1, (p.vy1 - p.vy0) * w0), L.s * 1.34 / Math.max(1, (p.vx1 - p.vx0) * w0));
+      if (tight) this.fit = Math.min(1, L.s * (this.near ? 1.16 : 1.1) / Math.max(1, (p.vy1 - p.vy0) * w0), L.s * 1.34 / Math.max(1, (p.vx1 - p.vx0) * w0));
       const w = w0 * this.fit, y = L.y + 6 * this.mv + this.lift(o.key);
       this.body = { x: L.cx - w / 2 + p.vx0 * w, w: (p.vx1 - p.vx0) * w, y: y - w * (1 - p.vy0), h: (p.vy1 - p.vy0) * w };
     }
@@ -313,7 +325,7 @@ const StStage = (() => {
       return any;
     }
     /* やられた時・避ける時は、自分の動きの途中でもそっちが勝つ */
-    react(n, dur) { this.pend.length = 0; this.charging = false; this.aim = null; this.run = 0; this.hop = 0; this.face = this.dir; this.flip = false; this.glow = null; this.veil = ''; this.play(n, dur); }
+    react(n, dur) { this.pend.length = 0; this.charging = false; this.aim = null; this.run = 0; this.hop = 0; this.lunge = 0; this.face = this.dir; this.flip = false; this.glow = null; this.veil = ''; this.play(n, dur); }
 
     get lands() { return Array.isArray(this.look.summon && this.look.summon.land) ? this.look.summon.land : []; }
     get landTotal() { return this.lands.reduce((a, s) => a + (+s.dur || 0), 0); }
@@ -335,9 +347,10 @@ const StStage = (() => {
     }
 
     update(h) {
+      /* 棒。色の付いた方は当たった瞬間から減って、減った分が白く残る。数字は飛ばさん決まりなので、「どれだけ効いたか」はこの白で読ませる */
       const max = Math.max(1, this.max), d = this.hp - this.bar;
-      if (d) { const v = Math.max(Math.abs(d) * 7, max * 0.3) * h; this.bar = Math.abs(d) <= v ? this.hp : this.bar + Math.sign(d) * v; }
-      if (this.tail > this.bar) { if ((this.wait -= h) <= 0) this.tail = Math.max(this.bar, this.tail - max * 0.95 * h); } else this.tail = this.bar;
+      if (d) { const v = Math.max(Math.abs(d) * 5.5, max * 0.7) * h; this.bar = Math.abs(d) <= v ? this.hp : this.bar + Math.sign(d) * v; }
+      if (this.tail > this.bar) { if ((this.wait -= h) <= 0) this.tail = Math.max(this.bar, this.tail - max * 1.7 * h); } else this.tail = this.bar;
       this.card.u += clamp((this.on && !this.gone ? 1 : 0) - this.card.u, -h * 6, h * 6);
       if (this.jolt > 0) this.jolt = Math.max(0, this.jolt - h * 4);
       if (!this.L) return;
@@ -378,21 +391,24 @@ const StStage = (() => {
         dx += (A.x - L.cx) * run; gy = (A.y - L.y) * run * (1 - 0.5 * sat(-s.dy / 90)); big = lerp(1, A.s / L.s, sat(run));
       }
       if (this.shift) { dx += this.shift.x; gy += this.shift.y; }
+      /* 画面の外まで飛んで行ったら、だれが倒れたのか分からん。体は足もとを軸に傾くけん、傾いてはみ出す分も入れて画面の内に収める */
+      if (this.anim === 'knockback') { const lean = Math.sin(s.rot * this.face) * w * 0.42, half = w * 0.47; dx = clamp(L.cx + dx + lean, Math.min(L.cx, half), Math.max(L.cx, W - half)) - lean - L.cx; }
       const hop = this.hop + (this.joy ? Math.abs(Math.sin(clock * 5.2 + this.id * 1.3)) * 13 * mv : 0);
       const amp = (step ? +step.shake || 0 : 0) + this.jolt * 3;
       if (amp > 0) { const tk = Math.floor(clock * 46) + this.id * 7; vx = Math.round((hash3(tk, 17, 1) - 0.5) * 2 * amp); vy = Math.round((hash3(tk, 17, 2) - 0.5) * 1.2 * amp); }
       const lift = this.lift(pk.key), air = sat((-s.dy * mv + hop) / 90), k = this.sink, q = 1 - this.small;
       return {
         p: pk.p, w: w * big, x: L.cx + dx + vx, y: L.y + 6 * mv + lift + gy + dy - hop + vy + k * w * 0.05 - (1 - q) * w * 0.4,
-        sx: s.sx * (1 + k * 0.5) * q, sy: s.sy * (1 - k * 0.82) * q, rot: s.rot * this.face, alpha: s.alpha * (1 - in2(k)), flash: Math.max(s.flash, this.white, k), ghost: Math.max(s.ghost, this.ghost),
+        sx: s.sx * (1 + k * 0.5) * q * (1 + this.lunge * 0.2), sy: s.sy * (1 - k * 0.82) * q * (1 - this.lunge * 0.13), rot: s.rot * this.face - this.lunge * 0.1 * this.face, alpha: s.alpha * (1 - in2(k)), flash: Math.max(s.flash, this.white, k), ghost: Math.max(s.ghost, this.ghost),
         shx: L.cx + (+sh.dx || 0) * mv + dx * (A || this.shift ? 1 : +sh.follow || 0), shy: L.y - 3 * mv + lift + gy + (+sh.dy || 0) * mv,
         shw: w * big * 0.30 * (sh.scale != null ? +sh.scale : 1) * (1 - air * 0.35), shh: w * big * 0.10 * (sh.flat != null ? +sh.flat : 1) * (1 - air * 0.35),
         sha: (sh.alpha != null ? +sh.alpha : 0.24) * (1 - air) * (1 - air * 0.2) * (1 - k) * q * Math.min(1, s.alpha * 1.4)
       };
     }
-    draw(g, st) {
+    draw(g, st, snap) {
       const o = this.pose(st.clock);
       if (!o) return;
+      if (snap) { this.blit(g, st, o, shade(o.p, this.pang > 0.5 || this.white > 0 ? '#ffffff' : '#3d4a7a'), 1); return; }
       if (o.sha > 0.01) { g.globalAlpha = o.sha; g.fillStyle = '#000'; g.beginPath(); g.ellipse(o.shx, o.shy, Math.max(0.5, o.shw), Math.max(0.5, o.shh), 0, 0, TAU); g.fill(); g.globalAlpha = 1; }
       if (this.beam > 0) this.light(g, o);
       if (o.ghost > 0.01) {
@@ -407,7 +423,7 @@ const StStage = (() => {
       else if (this.shout) this.rim(g, st, o, SHOUT[this.shout].col, 0.35 + 0.2 * Math.sin(st.clock * 9 + this.id));
       this.blit(g, st, o, o.p.cv, o.alpha);
       if (o.flash > 0.01) this.blit(g, st, o, shade(o.p, '#ffffff'), o.alpha * Math.min(1, o.flash * 0.9));
-      if (st.cand && !mark) this.blit(g, st, o, shade(o.p, '#060a1c'), o.alpha * 0.55);
+      if (st.cand && !mark) this.blit(g, st, o, shade(o.p, '#060a1c'), o.alpha * 0.55); else if (this.shy > 0.02) this.blit(g, st, o, shade(o.p, '#060a1c'), o.alpha * 0.42 * this.shy);
     }
     blit(g, st, o, cv, alpha) {
       if (alpha <= 0.01) return;
@@ -460,8 +476,10 @@ const StStage = (() => {
       this.fns = { ev: [], line: [] };
       this.clock = 0; this.now = 0;                      // 止まらん時計（絵のゆらぎ）／ 再生の時計（早送り・時間止めが効く）
       this.job = null; this.main = null; this.fast = false; this.cut = false; this.busy = false; this.dead = false;
+      this.sick = false; this.illSet = new Set();        // 描くのにつまずいた所
       this.box = { rows: [], n: 0, len: 0 };
       this.cand = null; this.marks = []; this.omens = []; this.result = null; this.busts = new Map();
+      this.outfits = new Map(); this.voices = new Set();                 // 見た目 → 絵と声 ／ 音の部屋に預けた鳴き声
       this.heat = 0.12; this.base = 0.12; this.set0 = 0.12;
       this.bg = mkCv(W + PAD * 2, H + PAD * 2); this.bgT = 9; this.air = null;
       this.clear();
@@ -488,7 +506,7 @@ const StStage = (() => {
     /* 舞台の上の、出ては消えるものを全部かたづける */
     clear() {
       this.flows = []; this.fxs = []; this.cues = []; this.overs = [];
-      this.stop = 0; this.slow = 1; this.dim = 0; this.dimTo = 0; this.lead = null;
+      this.stop = 0; this.slow = 1; this.snap = 0; this.dim = 0; this.dimTo = 0; this.lead = null; this.stars = null;
       this.cam = { x: W / 2, y: H / 2, z: 1, tx: W / 2, ty: H / 2, tz: 1, v: 7 };
       SCREEN.clear();
     }
@@ -507,10 +525,10 @@ const StStage = (() => {
       const bad = [], no = (what, e) => { bad.push(e); console.warn('[舞台] ' + what, e); };
       this.pack = pack; this.fmt = pack.fmt === 'tag' ? 'double' : PLACE[pack.fmt] ? pack.fmt : 'single';
       this.tight = this.fmt !== 'single';
-      this.air = mkCv(Math.ceil(W / PLACE[this.fmt].fz), Math.ceil(H / PLACE[this.fmt].fz));
+      this.air = mkCv(Math.ceil(W / PLACE[this.fmt].fz), Math.ceil(H / PLACE[this.fmt].fz)); this.pit = null;
       const seat = {}; pack.seats.forEach(p => p.mons.forEach(m => { seat[m] = p; }));
       this.actors = pack.mons.map((d, id) => new Actor(id, d, seat[id] ? seat[id].side : 0, seat[id] ? seat[id].id : 0));
-      this.tricks.clear(); this.busts.clear(); this.known = {}; this.view = null; this.view0 = false; this.result = null; this.omens = []; this.clear();
+      this.tricks.clear(); this.busts.clear(); this.outfits.clear(); this.known = {}; this.view = null; this.view0 = false; this.result = null; this.omens = []; this.clear();
       try { this.scenery.set(o.scenery || 'stadium', o.seed); } catch (e) { no('会場', e); }
       this.colors();
 
@@ -518,17 +536,16 @@ const StStage = (() => {
       let t0 = performance.now();
       const breathe = async () => { if (performance.now() - t0 > 14) { await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); } };
       for (const a of this.actors) {
-        try { a.im = await StDex.images(a.def); for (const k of ['normal', 'attack', 'hurt', 'back']) if (a.im[k]) dress(a.im[k], a.im.dot === false); } catch (e) { a.im = nobody(); no(a.name + ' の絵', e); }
+        if (a.masked) { a.im = nobody(); continue; }
+        a.wear(a.def, await this.outfit(a.def, a.id, no));
         if (this.dead) return;
         if (a.L) a.size(this.tight);
-        const c = a.look.cry;
-        /* 自前の鳴き声は、この試合のこの子だけの番号で預ける。個体どうしで番号がかぶっても、別の声で鳴らん */
-        if (c && c.data && typeof SND !== 'undefined' && SND.addCustom) {
-          const id = 'cry_st' + this.no + '_' + a.id;
-          a.voice = { ...c, id }; a.voiceId = id;
-          try { await SND.addCustom(id, a.name, c.data); } catch (e) { a.voice = null; no(a.name + ' の鳴き声', e); }
-        }
         await breathe();
+        if (this.dead) return;
+      }
+      /* 見せ合いの顔ぶれ。だれが出てくるか分からんけん、出てきうる子の絵と声は全員ぶん先に用意しとく（出てくる瞬間に読み始めたら間に合わん） */
+      for (const p of pack.seats) if (p.roster && p.mons.some(m => this.actors[m].masked)) for (let i = 0; i < p.roster.length; i++) {
+        await this.outfit(p.roster[i], 's' + p.id + '_' + i, no); await breathe();
         if (this.dead) return;
       }
       for (const a of this.actors) for (let i = 0; i < a.def.moves.length; i++) {
@@ -538,11 +555,44 @@ const StStage = (() => {
         await breathe();
         if (this.dead) return;
       }
-      const words = this.actors.map(a => a.name).join('') + pack.sides.map(s => s.name).join('') + pack.seats.map(s => s.name).join('') + '第ターンクォーター勝者相殺読み勝ち連携会心近遠隔補';
+      const words = this.actors.map(a => a.name).join('') + pack.seats.map(s => (s.roster || []).map(d => d.name).join('')).join('') + pack.sides.map(s => s.name).join('') + pack.seats.map(s => s.name).join('') + '第ターンクォーター勝者相殺読み勝ち連携会心近遠隔補';
       if (document.fonts && document.fonts.load) try { await Promise.race([document.fonts.load('16px DotGothic16', words), new Promise(r => setTimeout(r, 1500))]); } catch (e) { /* 控えの字で出る */ }
       this.ink.clear();
       try { for (const _ of this.warm()) { await breathe(); if (this.dead) return; } } catch (e) { no('見せ場の用意', e); }
       if (bad.length) throw bad[0];
+    }
+
+    /* 1体ぶんの絵と声。読めんかったら代わりの姿で返す */
+    async outfit(def, tag, no) {
+      const look = def.look || {}; let o = this.outfits.get(look);
+      if (o) return o;
+      o = { im: null, voice: null };
+      try { o.im = await StDex.images(def); for (const k of ['normal', 'attack', 'hurt', 'back']) if (o.im[k]) dress(o.im[k], o.im.dot === false); } catch (e) { o.im = nobody(); no(def.name + ' の絵', e); }
+      /* 自前の鳴き声は、この試合のこの子だけの番号で預ける。個体どうしで番号がかぶっても、別の声で鳴らん */
+      const c = look.cry;
+      if (c && c.data && !this.dead && typeof SND !== 'undefined' && SND.addCustom) {
+        const id = 'cry_st' + this.no + '_' + tag; this.voices.add(id);
+        try { await SND.addCustom(id, def.name, c.data); o.voice = { ...c, id }; } catch (e) { no(def.name + ' の鳴き声', e); }
+        if (this.dead) this.hush(id);
+      }
+      this.outfits.set(look, o);
+      return o;
+    }
+    hush(id) { quiet(() => { delete SND.custom[id]; delete SND.buf[id]; }); }
+    /* 選出で伏せとった子の正体が分かった。d は届いた中身（at＝見せ合いの何番目の子か）。
+       呼んだ側がもう持ち物へ書き足しとったら、そっちをそのまま使う */
+    meet(a, d) {
+      const own = this.pack.mons[a.id], seat = this.pack.seats.find(p => p.mons.includes(a.id));
+      const r = d && d.at >= 0 && seat && seat.roster ? seat.roster[d.at] : null;
+      const def = own && !own.anon ? own : d ? { ...d, look: (r && r.look) || d.look || {}, moves: (d.moves || []).slice() } : null;
+      if (!def) return;
+      const put = o => { a.wear(def, o); for (const k of [...this.busts.keys()]) if (k.startsWith(a.id + ',')) this.busts.delete(k); if (a.L) a.size(this.tight); };
+      a.masked = false;
+      const o = this.outfits.get(def.look);
+      put(o || { im: nobody(), voice: null });
+      if (o) return;
+      a.late = true;                                     // 顔ぶれに無い子やった時だけ、今から読む（登場の演出が少しだけ待つ）
+      this.outfit(def, 'm' + a.id, (w, e) => this.oops(w, e)).then(x => { a.late = false; if (!this.dead && a.def === def) put(x); });
     }
 
     /* 撃つ用意。音にも絵にも、この試合のこの技だけの番号を付ける。
@@ -563,7 +613,7 @@ const StStage = (() => {
       }
       const fx = one.fx, mo = (Array.isArray(fx.motions) ? fx.motions : []).filter(x => x && ANIMS[x.anim]), pal = Array.isArray(fx.palette) ? fx.palette : [];
       t = {
-        key, def, fx, built: one.built, range: def.range, kind: def.kind === 'support' ? 'support' : 'attack', wide: !!WIDE[fx.generator], power: +def.power || 0,
+        key, def, fx, built: one.built, range: def.range, kind: def.kind === 'support' ? 'support' : 'attack', wide: !!WIDE[fx.generator], beam: fx.generator === 'beam' || fx.clashKind === 'beam', power: +def.power || 0,
         /* 体ごと突っこむ動きを持っとる技か（ANIMS の dx が、奥までの距離ぶんある） */
         rush: mo.some(x => (x.at || 'fire') !== 'impact' && !isRaw(x.anim) && Math.max(...ANIMS[x.anim].keys.map(k => k.dx)) > 60),
         cast: mo.some(x => x.at === 'cast'), fire: mo.some(x => (x.at || 'fire') === 'fire'), col: vivid(pal)
@@ -588,10 +638,14 @@ const StStage = (() => {
       if (this.job) this.finish(true);
       if (o && +o.speed > 0) this.speed = +o.speed;
       const ev = Array.isArray(batch.ev) ? batch.ev : [];
-      for (const x of batch.fresh || []) if (x && x.def) { const id = x.m + ':' + x.i; if (!this.known[id]) { this.known[id] = x.def; this.tricks.delete(id); } }
+      for (const x of batch.fresh || []) {
+        if (!x || !x.def) continue;
+        if (x.i < 0) { const a = this.actors[x.m]; if (a && a.masked) try { this.meet(a, x.def); a.debut = true; } catch (e) { this.oops('正体', e); } continue; }
+        const id = x.m + ':' + x.i; if (!this.known[id]) { this.known[id] = x.def; this.tricks.delete(id); }
+      }
       /* 初めて見る技の絵は、撃つ瞬間やのうて再生の頭で作っとく（見せ場の真っ最中に引っかからんように） */
       for (const e of ev) for (const x of e.t === 'clash' ? [e.a, e.b] : e.t === 'act' || e.t === 'foresee' ? [e] : []) try { this.trick(x.m, x.i, x === e ? e : { ...x, range: 'ranged' }); } catch (err) { this.oops('技の用意', err); }
-      this.open(batch, ev);
+      try { this.open(batch, ev); } catch (e) { this.oops('始める', e); quiet(() => this.sync(this.view || batch.view, true)); }
       return new Promise(ok => {
         const job = this.job = { v: batch.view, ev, ok, i: 0, told: new Set(), done: new WeakSet() };
         this.main = new Flow(this.run(job));
@@ -620,7 +674,7 @@ const StStage = (() => {
       yield () => this.now - t0 > 0.7 || (!this.flows.length && this.actors.every(a => !a.on || (a.anim === 'idle' && a.bar === a.hp && a.tail === a.bar)));
     }
     /* 転んだ演出のあとしまつ。体が途中の姿勢のまま固まらんように */
-    calmDown() { this.flows = []; this.fxs = []; this.slow = 1; this.stop = 0; this.dimTo = 0; this.lead = null; this.home(); for (const a of this.actors) if (a.on) a.rest(); }
+    calmDown() { this.flows = []; this.fxs = []; this.slow = 1; this.stop = 0; this.dimTo = 0; this.lead = null; this.stars = null; this.home(); for (const a of this.actors) if (a.on) a.rest(); }
 
     /* i 番目が「画面に出た」と知らせる。1つにつき1回だけ */
     tell1(i, skip) {
@@ -633,7 +687,7 @@ const StStage = (() => {
       const j = this.job;
       if (!j) return;
       this.main = null;
-      try { this.sync(j.v, hard); } catch (e) { this.oops('合わせる', e); }
+      try { this.sync(j.v, hard); } catch (e) { this.oops('合わせる', e); quiet(() => this.sync(j.v, true)); }   // 途中でつまずいたら、飾りを全部捨てて数字だけは必ず合わせる
       for (let i = 0; i < j.ev.length; i++) this.tell1(i, true);
       if (hard) { const L = this.lastLine(j); if (L) this.talk([L], false, true); }
       this.job = null; this.fast = false; this.cut = false;
@@ -656,20 +710,22 @@ const StStage = (() => {
     sync(v, hard) {
       const turn = this.shownPov !== this.pov;
       this.view = v;
-      if (hard) this.clear(); else { this.flows = []; this.slow = 1; this.stop = 0; this.dimTo = 0; this.lead = null; this.home(); this.cues = this.cues.filter(c => c.keep); }
+      if (hard) this.clear(); else { this.flows = []; this.slow = 1; this.stop = 0; this.dimTo = 0; this.lead = null; this.stars = null; this.home(); }
       if (turn) { this.shownPov = this.pov; this.colors(); }
       for (const a of this.actors) {
         const m = v.mons[a.id];
         if (!m) continue;
+        a.debut = false;
+        if (a.masked && this.pack && !(this.pack.mons[a.id] || {}).anon) quiet(() => this.meet(a, null));      // つなぎ直した時など、演出なしで正体だけ届いとる
         const was = a.slot, L0 = a.L;
         a.hp = a.bar = a.tail = m.hp; a.max = Math.max(1, m.maxHp); a.dead = !!m.dead; a.slot = m.dead ? -1 : m.slot;
         a.st = m.st ? { k: m.st.k, t: m.st.t } : null; a.trap = m.trap | 0; a.cd = Array.isArray(m.cd) ? m.cd.slice() : [];
         a.buffs = {}; for (const k in m.buffs || {}) a.buffs[k] = { d: m.buffs[k].d, t: m.buffs[k].t };
         a.hid = !!m.hid; a.moves = m.moves || []; a.shout = null;
-        if (a.on) this.seat(a);
+        if (a.on) quiet(() => this.seat(a));             // 1体の置き場所でつまずいても、ほかの子の数字は合わせる
         /* 棒立ちの子は呼吸の続きから。毎ターン頭に戻すと、ターンの変わり目でぴくっとなる */
-        const t = a.anim === 'idle' && was === a.slot && L0 === a.L ? a.t : null;
-        a.rest(); if (t != null) a.t = t;
+        const same = was === a.slot && L0 === a.L, t = a.anim === 'idle' && same ? a.t : null, land = same && !hard ? a.seqT : null, cry = same && !hard ? a.cryT : null;
+        a.rest(); if (t != null) a.t = t; a.seqT = land; a.cryT = cry;      // 着地のコマ割りと、これから鳴く声は、命令の画面に変わっても続ける
         if (hard) a.card.u = a.on ? 1 : 0;
       }
       this.omens = (v.delayed || []).map(x => ({ at: x.at, side: x.side, slot: x.slot }));
@@ -694,7 +750,7 @@ const StStage = (() => {
         case 'recall': if (a) { a.slot = -1; a.buffs = {}; a.trap = 0; a.shout = null; } break;
         case 'turn': this.turnNo = e.n; for (const x of this.actors) { const m = v.mons[x.id]; if (m) { x.cd = Array.isArray(m.cd) ? m.cd.slice() : []; x.moves = m.moves || []; } x.shout = null; } this.sign(v, e); break;
         case 'act': case 'clash': for (const r of e.res || []) this.apply(r, v); break;
-        case 'hit': case 'tick': case 'recoil': case 'heal': if (a) { if (e.hp < a.hp) a.wait = 0.28; a.hp = e.hp; a.max = Math.max(1, e.max); } break;
+        case 'hit': case 'tick': case 'recoil': case 'heal': if (a) { if (e.hp < a.hp) { a.wait = 0.46; a.pang = 1; } a.hp = e.hp; a.max = Math.max(1, e.max); } break;
         case 'buff': if (a) {
           const b = a.buffs[e.stat];
           if (b && Math.sign(b.d) === Math.sign(e.d)) { if (!e.ext) b.d = e.d; b.t = Math.max(b.t, e.turns); }
@@ -716,7 +772,7 @@ const StStage = (() => {
       if (this.dead) return;
       dt = clamp(+dt || 0, 0, 0.25);
       this.clock += dt; this.bgT += dt;
-      this.crowd(dt);
+      quiet(() => this.crowd(dt));                       // 客席のことで試合を止めん
       let left = dt * (this.job ? this.tempo : 1);
       const h = left > 0.07 ? 1 / 30 : 1 / 60;
       this.busy = true;
@@ -726,9 +782,17 @@ const StStage = (() => {
     }
     step(h) {
       /* 札・数字・幕は、時間止めの間も動く（止まるのは体と技だけ。全部止めると、固まったように見える） */
-      for (const c of this.cues) if (c.free) c.t += h;
-      for (const a of this.actors) if (a.jolt > 0) a.jolt = Math.max(0, a.jolt - h * 4);
+      const read = this.job ? Math.min(1, 1.7 / this.tempo) : 1;          // 読ませる札は、早送りでも目に入る長さだけ残す（×3 で同じだけ縮めると0.3秒しか出とらん）
+      for (const c of this.cues) if (c.free) c.t += c.say ? h * read : h;
+      for (const a of this.actors) {
+        if (a.jolt > 0) a.jolt = Math.max(0, a.jolt - h * 4);
+        if (a.mark) a.mark.t += h;
+        if (a.pang > 0) a.pang = Math.max(0, a.pang - h * 1.9);
+        const s = this.stars && !this.stars.has(a.id) ? 1 : 0; if (a.shy !== s) a.shy += clamp(s - a.shy, -h * 6, h * 6);
+      }
+      if (this.snap > 0) this.snap -= h;
       this.type(h);
+      SCREEN.update(h);                                  // 光とゆれは、止まっとる間も・ゆっくりの間も普通の速さで引かせる（決めの一瞬が、白いもやに隠れたまま終わる）
       if (this.stop > 0) { const u = Math.min(this.stop, h); this.stop -= u; h -= u; if (h <= 1e-6) return; }
       const s = h * this.slow; this.now += s;
       for (let i = this.flows.length - 1; i >= 0; i--) { const f = this.flows[i]; try { f.go(s); } catch (e) { f.done = true; this.oops('演出の枝', e); } }
@@ -739,11 +803,12 @@ const StStage = (() => {
       }
       for (const a of this.actors) if (a.L) a.update(s);
       for (const x of this.fxs) {
-        try { x.fx.update(s * x.rate); if (x.front) x.front(x.fx); } catch (e) { x.fx.state = 'dead'; this.oops('技の絵', e); }
+        try { x.fx.update(this.gait(x, s)); if (x.front) x.front(x.fx); } catch (e) { x.fx.state = 'dead'; this.oops('技の絵', e); }
       }
       if (this.fxs.some(x => x.fx.state === 'dead')) this.fxs = this.fxs.filter(x => x.fx.state !== 'dead');
       if (this.calm) SCREEN.evs = SCREEN.evs.filter(e => e.k !== 'shake' && e.k !== 'flash' && e.k !== 'blink' && e.k !== 'lines');
-      SCREEN.update(s);
+      /* 技が出す白い光は、当たった瞬間の絵を隠さん強さまで。点滅は、目に強すぎん強さまで（技のデータは変えん。ここで見せる時だけ） */
+      for (const e of SCREEN.evs) if (!e.eased) { e.eased = true; const top = e.k === 'flash' ? 0.7 : e.k === 'blink' ? 0.36 : 1; if (e.c.strength > top) e.c = { ...e.c, strength: top }; }
       for (const c of this.cues) if (!c.free) c.t += s;
       if (this.cues.some(c => c.t >= c.d)) this.cues = this.cues.filter(c => c.t < c.d);
       for (const c of this.overs) c.t += h;
@@ -753,10 +818,22 @@ const StStage = (() => {
       const C = this.cam, q = 1 - Math.exp(-C.v * h);
       C.x += (C.tx - C.x) * q; C.y += (C.ty - C.y) * q; C.z += (C.tz - C.z) * q;
     }
+    /* 技の絵を進める秒。p>1 の技は、はじめゆっくり・当たるほど速い（合計の長さは同じ）。
+       真っすぐ同じ速さやと、大きい弾が相手の顔の前でもたついて、当たった瞬間がぼやける */
+    gait(x, s) {
+      if (!(x.p > 1) || x.t >= x.T) return s * x.rate;
+      const u = x.t / x.T; x.t += s;
+      const w = Math.min(1, x.t / x.T);
+      return (Math.pow(w, x.p) - Math.pow(u, x.p)) * x.T * x.rate + Math.max(0, x.t - x.T) * x.rate;
+    }
     par(gen) { this.flows.push(new Flow(gen)); }
     /* 0→1 を毎こま渡す */
     *ease(sec, fn) { const t0 = this.now; for (;;) { const u = sat((this.now - t0) / sec); fn(u); if (u >= 1) return; yield; } }
-    look(x, y, z, v) { const C = this.cam; C.tx = x; C.ty = y; C.tz = this.less() ? 1 : Math.max(1, z); C.v = v || 7; }
+    /* 2体以上並ぶ形では、寄りを浅くする。大きく寄ると、奥の子の顔が情報の枠の下へもぐって、端の子は画面の外へ出る */
+    look(x, y, z, v) {
+      const C = this.cam, t = this.tight; C.tz = this.less() ? 1 : Math.max(1, t ? 1 + (z - 1) * 0.45 : z);
+      C.tx = t ? lerp(W / 2, x, 0.6) : x; C.ty = t ? Math.min(y, 46 + 66 / C.tz) : y; C.v = v || 7;
+    }
     home(v) { this.look(W / 2, H / 2, 1, v || 6); }
 
     /* ---- 客席の熱 ----
@@ -794,6 +871,8 @@ const StStage = (() => {
       return { L: P.far[Math.max(0, far.indexOf(side))] || P.far[0], near: false };
     }
     seat(a) { const s = this.spot(a.side, a.slot); if (a.L !== s.L || a.near !== s.near) a.put(s.L, s.near, this.tight); }
+    /* 今の技に関係ある子だけを明るく残す。3体以上おる形では、これが無いと「だれがだれに」が追えん */
+    only(list) { this.stars = list && this.tight ? new Set(list.map(a => a.id)) : null; }
     onStage(side) { return this.actors.filter(a => a.on && (side == null || a.side === side)); }
     colors() {
       if (!this.pack) return;
@@ -896,8 +975,8 @@ const StStage = (() => {
       const S = sound();
       if (S && S.crowd) quiet(() => S.crowd.stop());
       if (S && S.clearMoves) quiet(() => S.clearMoves()); else if (typeof AUDIO_CFG !== 'undefined') for (const t of this.tricks.values()) quiet(() => { delete AUDIO_CFG.moves[t.key]; });
-      if (typeof SND !== 'undefined') for (const a of this.actors) if (a.voiceId) quiet(() => { delete SND.custom[a.voiceId]; delete SND.buf[a.voiceId]; });
-      this.tricks.clear(); this.same.clear(); this.ink.clear(); this.busts.clear(); this.fns = { ev: [], line: [] };
+      for (const id of this.voices) this.hush(id);
+      this.tricks.clear(); this.outfits.clear(); this.same.clear(); this.ink.clear(); this.busts.clear(); this.fns = { ev: [], line: [] };
       if (j) j.ok();
     }
 
@@ -910,7 +989,7 @@ const StStage = (() => {
          yield    … 次のイベントへ進むまでの間
        ============================================================ */
     /* 出ては消える絵。lay：back＝体の後ろ／front＝体の前／top＝情報の枠より上（カメラの影響も受けん）。
-       free＝時間止めの間も動く */
+       free＝時間止めの間も動く。say＝読ませる物（早送りの時も、縮めすぎん） */
     cue(d, draw, o) { const c = { t: 0, d, draw, lay: 'front', free: false, ...(o || {}) }; if (this.cues.length > 90) this.cues.shift(); this.cues.push(c); return c; }
     get seq() { return this.nn = ((this.nn || 0) + 1) % 100000; }
 
@@ -943,43 +1022,78 @@ const StStage = (() => {
       }, { lay: 'front', free: true });
     }
 
-    /* 数字。1けたずつ跳ねさせる。大きさは減った割合で決める（実数の大小やのうて、痛さが伝わるように） */
-    number(a, text, st, px, o) {
-      o = o || {};
-      const p = this.heart(a), k = this.ink, ch = [...text], x0 = clamp(p.x + (o.dx || 0), 26, W - 26), y0 = this.tight && !a.near ? a.L.y - a.L.s * 0.2 + (o.dy || 0) * 0.5 : Math.max(26, p.y + (o.dy || 0));
-      this.cue(o.d || 0.95, (g, u, t) => {
-        const ws = ch.map(c => k.width(c, px) * 0.92); let x = x0 - ws.reduce((m, w) => m + w, 0) / 2;
-        ch.forEach((c, i) => {
-          const s = t - i * 0.03, w = ws[i];
-          if (s > 0) {
-            const y = s < 0.34 ? -Math.sin(s / 0.34 * Math.PI) * px * 0.8 : s < 0.5 ? -Math.sin((s - 0.34) / 0.16 * Math.PI) * px * 0.16 : 0;
-            k.put(g, c, x + w / 2, y0 + y - out3(u) * 6, px, st, { s: 1 + 0.7 * (1 - seg(s, 0, 0.09)), al: 1 - seg(u, 0.78, 1) });
-          }
-          x += w;
-        });
-      }, { free: true });
+    /* 足もとの棒。ダメージの数字は飛ばさん決まりやけん、効いた分は「見とる所のすぐそば」の棒の減り方で見せる。
+       2体以上並ぶ形の奥の子は、頭のすぐ上に情報の枠があるけん要らん */
+    meter(a) {
+      if (!a.L || (this.tight && !a.near)) return;
+      const old = this.cues.find(c => c.meter === a.id && c.L === a.L);
+      if (old) { old.d = old.t + 1.25; return; }
+      const L = a.L, w = a.near ? (this.tight ? 66 : 80) : 68, h = a.near && !this.tight ? 8 : 7, x = clamp(this.heart(a).x, w / 2 + 6, W - w / 2 - 6), y = a.near ? Math.min(H - 9, L.y + 9) - (this.tags ? 15 : 0) : L.y + 15;
+      const c = this.cue(1.25, (g, u, t) => {
+        const m = Math.max(1, a.max), r = clamp(a.bar / m, 0, 1), q = clamp(a.tail / m, 0, 1), z = clamp(a.hp / m, 0, 1), C = hpCols(r), px = v => (v > 0 ? Math.max(1.4, w * v) : 0), f = a.pang, s = pop(t / 0.12);
+        g.globalAlpha = 1 - seg(t, c.d - 0.18, c.d); g.translate(x + (f > 0.4 ? Math.sin(t * 90) * 2.2 * f : 0), y); g.scale(1, s);
+        panel(g, -w / 2 - 3, -h / 2 - 3, w + 6, h + 6, f > 0.5 ? '#6a1018' : NAVY, '#ffffff', 1.2); g.fillStyle = '#434b66'; g.fillRect(-w / 2, -h / 2, w, h);
+        if (q > r) { g.fillStyle = '#ffffff'; g.fillRect(-w / 2, -h / 2, px(q), h); }
+        if (z > r) { g.fillStyle = '#d4ffe0'; g.fillRect(-w / 2, -h / 2, px(z), h); }
+        g.fillStyle = C[0]; g.fillRect(-w / 2, -h / 2, px(r), h); g.fillStyle = C[1]; g.fillRect(-w / 2, -h / 2, px(r), h * 0.4);
+      }, { free: true, say: true, lay: 'over', meter: a.id, L, ax: x, ay: y, hw: w / 2 + 3, hh: h / 2 + 3 });
     }
 
-    /* 札。頭の上に出る。同じ子に続けて出たら上へ積む。icons：分類の印 [勝った方, 負けた方] */
+    /* 札の置き場。体の前や情報の枠にかぶせん所を、形ごとに決めとく。
+       2体以上並ぶ形の奥の子は、頭の上がすぐ枠やけん、足もとへ */
+    perch(a, w, h) {
+      const far = this.tight && !a.near, p = this.heart(a);
+      let l = 4, r = W - 4; if (!this.tight && !a.near) l = Math.min(238, W - 4 - w); else if (this.fmt === 'double' && a.near) r = Math.max(w + 8, 196);
+      return { x: clamp(p.x, l + w / 2, r - w / 2), y: far ? a.L.y - 5 : Math.max(this.tight ? 51 : h / 2 + 3, this.crownY(a) - 6), up: far ? 1 : -1 };
+    }
+    /* 札。同じ子に続けて出たら積む */
     plate(a, text, o) {
       o = o || {};
       if (!a || !a.L) return;
-      const n = this.cues.filter(c => c.who === a.id && c.t < c.d * 0.8).length, px = Math.round((o.px || 13) * (this.tight ? 0.88 : 1)), wide = o.icons ? 34 : 0;
-      const w = this.ink.width(text, px) + 14 + wide, h = px + 7, low = this.tight ? 51 : 14;
-      const x = clamp(this.heart(a).x + (o.dx || 0), w / 2 + 6, W - w / 2 - 6);
-      let y = this.crownY(a) - 6 + (o.dy || 0) - n * (h + 1);
-      if (y < low) y = low + n * (h + 1);
+      if (typeof text === 'string') { const c = this.cues.find(c => c.who === a.id && c.text === text && c.t < c.d * 0.8); if (c) { c.t = Math.min(c.t, 0.16); return; } }      // 同じ言葉が続いたら、積まずに出し直す
+      const n = this.cues.filter(c => c.who === a.id && c.t < c.d * 0.8).reduce((m, c) => m + c.hh * 2 - 1, 0), px = Math.round((o.px || 13) * (this.tight ? 0.9 : 1)), str = typeof text === 'function' ? text : () => text;
+      const w = this.ink.width(str(), px) + 14, h = px + 7, P = this.perch(a, w, h), x = P.x;
+      let y = P.y + P.up * n; if (P.up < 0 && y < h / 2 + 2) y = P.y + n; if (o.y != null) y = o.y;
       const col = o.col || GOLD;
       this.cue(o.d || 0.95, (g, u, t) => {
-        const s = pop(t / 0.16), al = 1 - seg(u, 0.8, 1), yy = y - out3(u) * 5;
-        g.save(); g.globalAlpha = al; g.translate(x, yy); g.scale(s, s);
+        const s = pop(t / 0.16), al = 1 - seg(u, 0.8, 1), yy = y - out3(u) * 4;
+        g.globalAlpha = al; g.translate(x, yy); g.scale(s, s);
         poly(g, [[-w / 2 - 1, -h / 2 - 1], [w / 2 + 4, -h / 2 - 1], [w / 2 + 1, h / 2 + 1], [-w / 2 - 4, h / 2 + 1]], col);
         poly(g, [[-w / 2 + 0.6, -h / 2 + 0.7], [w / 2 + 2, -h / 2 + 0.7], [w / 2 - 0.6, h / 2 - 0.7], [-w / 2 - 2, h / 2 - 0.7]], NAVY);
-        let tx = 0;
-        if (o.icons) { this.chip(g, -w / 2 + 11, 0, 12, o.icons[0], 2); poly(g, [[-w / 2 + 19, -3.4], [-w / 2 + 24, 0], [-w / 2 + 19, 3.4]], '#ffffff'); this.chip(g, -w / 2 + 32, 0, 12, o.icons[1], 1); tx = wide / 2; }
-        this.ink.put(g, text, tx, 0.4, px, o.st || 'white');
-        g.restore();
-      }, { who: a.id, free: true, lay: 'over', ax: x, ay: y, hw: w / 2 + 4, hh: h / 2 + 2 });
+        this.ink.put(g, str(), 0, 0.4, px, o.st || 'white');
+      }, { who: a.id, text: typeof text === 'string' ? text : null, free: true, say: true, lay: 'over', ax: x, ay: y, hw: w / 2 + 4, hh: h / 2 + 1 });
+    }
+
+    /* 読みの勝ち負け。札を出すんは、いつも「読み勝った子」の方。
+       やられた子の上に出すと、どっちが読み勝ったのか分からん。何が何に勝ったかは、分類の印を並べてそのまま見せる */
+    verdict(a, win, lose) {
+      if (!a || !a.L || !a.on || this.cues.some(c => c.verdict === a.id && c.t < 0.4)) return;      // まとめて何体に読み勝っても、祝うのは1回
+      const z = this.tight ? 0.84 : a.near ? 1 : 0.86, px = 19, ic = 17, text = '読み勝ち！', tw = this.ink.width(text, px), w = tw + ic * 2 + 36, h = 27, P = this.perch(a, w * z + 6, h * z), S = SIDE[a.side] || SIDE[0], d = a.near ? -1 : 1, x = P.x, dark = mix(S.dark, '#04060f', 0.35);
+      let y = this.tight ? P.y + (a.near ? -5 : 0) : a.near ? Math.max(72, this.crownY(a) - 15) : 17;
+      for (const c of this.cues) if (c.verdict != null && c.t >= 0.4 && c.d > c.t + 0.14) c.d = c.t + 0.14;      // 前の手の帯が残っとったら引っこめる。2本ならぶと、いまどっちが読み勝ったのか分からん
+      /* まとめて当てる技で、片方には読み勝ち、片方には読まれることがある。帯どうしが重なったら、後から来た方がずれる。
+         手前の子は背中が見えとるだけやけん、頭にかぶっても顔は隠れん */
+      const o = this.cues.find(c => c.verdict != null && c.t < c.d * 0.86 && Math.abs(c.ax - x) < c.hw + w * z / 2 + 6 && Math.abs(c.ay - y) < c.hh + h * z / 2 + 3);
+      if (o) y = o.ay + (a.near ? 1 : -1) * (o.hh + h * z / 2 + 4);
+      this.cue(1.35, (g, u, t) => {
+        const s = z * (0.6 + 0.4 * pop(t / 0.17) + 0.5 * (1 - seg(t, 0, 0.09))), al = 1 - seg(u, 0.86, 1), band = m => [[-w / 2 - m + 5, -h / 2 - m], [w / 2 + m + 5, -h / 2 - m], [w / 2 + m - 5, h / 2 + m], [-w / 2 - m - 5, h / 2 + m]];
+        g.globalAlpha = al; g.translate(x + d * 60 * (1 - out3(t / 0.13)), y); g.scale(s, s);
+        for (let i = 0; i < 12; i++) { const an = i / 12 * TAU + 0.2, q = out3(t / 0.4), r0 = 20 + q * 58, r1 = r0 + 20 * (1 - q); if (q >= 1) break; g.strokeStyle = i & 1 ? '#fff6c8' : GOLD; g.lineWidth = 2.6 * (1 - q); g.beginPath(); g.moveTo(Math.cos(an) * r0 * 1.5, Math.sin(an) * r0 * 0.7); g.lineTo(Math.cos(an) * r1 * 1.5, Math.sin(an) * r1 * 0.7); g.stroke(); }
+        poly(g, band(3.4), NAVY); poly(g, band(2), GOLD); poly(g, band(0), dark);
+        g.save(); poly(g, band(0)); g.clip(); poly(g, [[-w / 2 - 6, -h / 2], [-w / 2 + ic * 2 + 28, -h / 2], [-w / 2 + ic * 2 + 18, h / 2], [-w / 2 - 6, h / 2]], S.col);
+        const gl = -w / 2 - 30 + seg(t, 0.16, 0.5) * (w + 70); g.globalAlpha = al * 0.55; poly(g, [[gl, h / 2], [gl + 12, h / 2], [gl + 26, -h / 2], [gl + 14, -h / 2]], '#ffffff'); g.restore(); g.globalAlpha = al;
+        const l = -w / 2 + 4 + ic / 2; this.chip(g, l, 0, ic, win, 2); poly(g, [[l + ic / 2 + 2.4, -4.4], [l + ic / 2 + 8.4, 0], [l + ic / 2 + 2.4, 4.4]], '#ffffff'); this.chip(g, l + ic + 11, 0, ic - 2, lose, 1);
+        this.ink.put(g, text, w / 2 - tw / 2 - 5, 0.6, px, 'gold');
+      }, { who: a.id, verdict: a.id, free: true, say: true, lay: 'over', ax: x, ay: y, hw: w * z / 2 + 6, hh: h * z / 2 + 3 });
+      this.par(this.proud(a)); this.ring('read');
+      this.roar(0.92, { cheer: 0.7, wave: true, flash: 5 });
+    }
+    /* 読み勝った子が、金色に光って胸を張る */
+    *proud(a) {
+      const o = a.glow = { col: GOLD, a: 1 }; this.sparkle(a, 10, ['#fff7c0', GOLD], 0.8); this.ripple(a.L.cx, a.L.y - 2, a.L.s * 0.8, GOLD, { d: 0.5 });
+      yield 0.34;
+      if (!a.aim && a.glow === o) { yield* this.ease(0.3, u => { a.hop = Math.sin(u * Math.PI) * 9 * a.mv; }); a.hop = 0; } else yield 0.3;
+      yield* this.ease(0.4, u => { o.a = 1 - u; }); if (a.glow === o) a.glow = null;
     }
     /* 分類の印（近・遠・隔・補）。mode 2＝撃てる 1＝撃てん */
     chip(g, x, y, s, cat, mode) {
@@ -1074,8 +1188,9 @@ const StStage = (() => {
       this.cue(d || 0.6, (g, u, t) => {
         const s = pop(t / 0.18) * b * 0.36, y = p.y;
         const S = (m, c) => poly(g, [[x, y - s * 0.95 - m], [x + s * 0.72 + m, y - s * 0.62 - m * 0.6], [x + s * 0.66 + m, y + s * 0.3], [x, y + s * 0.98 + m * 1.2], [x - s * 0.66 - m, y + s * 0.3], [x - s * 0.72 - m, y - s * 0.62 - m * 0.6]], c);
-        g.globalAlpha = 0.92 * (1 - seg(u, 0.72, 1)); S(2.4, NAVY); S(1, '#ffffff'); S(-1.4, col); g.globalAlpha *= 0.55;
-        const gl = seg(t, 0.12, 0.42) * 2.4 - 1.2; poly(g, [[x + gl * s - 3, y + s * 0.5], [x + gl * s + 3, y + s * 0.5], [x + gl * s + 9, y - s * 0.6], [x + gl * s + 3, y - s * 0.6]], '#ffffff'); g.globalAlpha = 1;
+        const al = 1 - seg(u, 0.6, 1), rim = (m, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.lineJoin = 'round'; g.beginPath(); [[x, y - s * 0.95 - m], [x + s * 0.72 + m, y - s * 0.62 - m * 0.6], [x + s * 0.66 + m, y + s * 0.3], [x, y + s * 0.98 + m * 1.2], [x - s * 0.66 - m, y + s * 0.3], [x - s * 0.72 - m, y - s * 0.62 - m * 0.6]].forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.stroke(); };
+        g.globalAlpha = al * 0.34; S(0, col); g.globalAlpha = al; rim(0, NAVY, 6); rim(0, '#ffffff', 3.6); rim(0, col, 1.8); g.globalAlpha = al * 0.6;
+        const gq = seg(t, 0.12, 0.42), gl = gq * 0.9 - 0.55; g.globalAlpha *= Math.sin(gq * Math.PI); poly(g, [[x + gl * s - 3, y + s * 0.4], [x + gl * s + 2, y + s * 0.4], [x + gl * s + 7, y - s * 0.5], [x + gl * s + 2, y - s * 0.5]], '#ffffff'); g.globalAlpha = 1;
       });
     }
     /* 状態異常の合図。かかった時と、毎ターン減る時の両方 */
@@ -1099,13 +1214,15 @@ const StStage = (() => {
     *on_send(e, v, ev, i) {
       const a = this.actors[e.m], next = ev[i + 1], more = next && next.t === 'send', prev = ev[i - 1];
       if (!a) return;
+      if (a.late) { const t0 = this.now; yield () => !a.late || this.now - t0 > 1.2; }
       this.apply(e, v); this.tell1(i);
       this.talk(this.lines(e, v), !!(prev && prev.t === 'send'));
-      a.enter((a.id * 7919 + (this.turnNo || 0) * 131 + 17) | 0); a.card.u = 0; a.bar = a.tail = a.hp;
+      a.enter((a.id * 7919 + (this.turnNo || 0) * 131 + 17) | 0); a.card.u = a.debut ? -3 : -1.2; a.bar = a.tail = a.hp;      // 名前の枠は、姿が見えてから出す（空の台に枠だけ先に出ると、だれが来たか先に読めてしまう）
       this.ring('send');
       this.par(this.landing(a));
-      if (e.why !== 'first') this.roar(0.5, { cheer: 0.3 });
-      const wild = a.look.summon && a.look.summon.style === 'wild', tail = Math.min(2.1, (wild ? 0.64 : 0.53) + a.landTotal + 0.1);
+      /* 見せ合いで伏せとった子の初登場。「だれが来るか」をずっと考えとった答えが出る瞬間やけん、客席もどよめく */
+      if (a.debut) this.roar(0.8, { gasp: true, cheer: 0.5, flash: 10 }); else if (e.why !== 'first') this.roar(0.5, { cheer: 0.3 });
+      const wild = a.look.summon && a.look.summon.style === 'wild', tail = Math.min(SEC.landMax, (wild ? 0.64 : 0.53) + a.landTotal + 0.1);
       yield more ? SEC.send : Math.max(SEC.sendEnd, tail);
     }
     *landing(a) {
@@ -1117,6 +1234,7 @@ const StStage = (() => {
       this.ripple(L.cx, L.y - 2, L.s * 0.7, wild ? '#dff0c0' : '#ffffff', { d: 0.4, w: 2.4 });
       this.burst(L.cx, L.y - 3, { n: 12, cols: wild ? ['#7ac84a', '#4a9a2e', '#c8f08a'] : ['#e8eeff', '#b8c4e8', '#8a98c4'], sp: L.s * 2.1, size: L.s * 0.055, flat: 0.28, up: 0.16, d: 0.45 });
       if (!this.calm) SCREEN.trigger({ shake: { power: clamp(L.s / 40, 1, 2.6), dur: 0.16 } }, 'impact');
+      if (a.debut) { a.debut = false; this.plate(a, a.name, { col: (SIDE[a.side] || SIDE[0]).col, px: 15, y: L.y + (a.near ? 6 : 16) }); }
     }
     /* 草むらから飛び出す時の、割れる草 */
     grass(a) {
@@ -1141,12 +1259,14 @@ const StStage = (() => {
     }
     *on_turn(e, v, ev, i) {
       this.apply(e, v); this.tell1(i); this.ring('turn');
-      const text = 'ターン ' + e.n, y = this.fmt === 'single' ? 50 : 56;
+      /* 1対1は会場の掲示板が見えとるけん、掲示板そのものを光らせる（下にもう1枚出すと、同じ字が2つならぶ）。
+         2体以上ならぶ形では掲示板が枠に隠れるけん、あいとる左上に出す。真ん中には奥の子の顔がある */
+      const one = this.fmt === 'single', text = 'ターン ' + e.n, px = one ? 18 : 14, x = one ? 193 : this.fmt === 'double' ? 74 : 52, y = one ? 18 : 22, h = one ? 32 : 20;
       this.cue(0.95, (g, u, t) => {
-        const w = this.ink.width(text, 13) + 26, s = out3(t / 0.16), al = 1 - seg(u, 0.78, 1);
-        g.globalAlpha = al; panel(g, W / 2 - w * s / 2, y - 9, w * s, 18, NAVY, GOLD, 1.3); g.globalAlpha = 1;
-        if (s > 0.8) this.ink.put(g, text, W / 2, y + 0.3, 13, 'gold', { al });
-      }, { lay: 'top', free: true });
+        const w = one ? 82 : this.ink.width(text, px) + 26, s = out3(t / 0.16), al = 1 - seg(u, 0.78, 1), k = one ? 1 + 0.22 * (1 - seg(t, 0, 0.2)) : 1;
+        g.globalAlpha = al; panel(g, x - w * s / 2, y - h * k / 2, w * s, h * k, NAVY, GOLD, 1.3); g.globalAlpha = 1;
+        if (s > 0.8) this.ink.put(g, text, x, y + 0.3, px, 'gold', { al, s: k });
+      }, { lay: 'top', free: true, say: true });
       yield 0.18;
     }
     *on_need(e, v, ev, i) { this.tell1(i); }
@@ -1203,20 +1323,18 @@ const StStage = (() => {
     }
     *on_tick(e, v, ev, i) {
       const a = this.who(e); this.tell1(i); this.apply(e, v); this.talk(this.lines(e, v), !!(ev[i - 1] && ev[i - 1].t === 'tick')); this.ring('tick');
-      if (a) { this.ail(a, e.k, false); a.jolt = 0.6; a.white = 0.7; this.par(this.fade(a, 0.16)); this.number(a, this.amount(a, e.dmg), 'dmg', 17); }
+      if (a) { const S = STATUS[e.k] || STATUS.burn; this.ail(a, e.k, false); a.jolt = 0.6; a.white = 0.7; this.par(this.fade(a, 0.16)); this.meter(a); this.plate(a, S.jp, { col: S.col, px: 12 }); }
       yield* this.beat(ev, i);
     }
     *fade(a, sec) { const w = a.white; yield* this.ease(sec, u => { a.white = w * (1 - u); }); }
-    /* 相手の子は実数が分からん決まりやけん、割合で出す */
-    amount(a, n) { return a.hid ? n + '%' : String(n); }
     *on_recoil(e, v, ev, i) {
       const a = this.who(e); this.tell1(i); this.apply(e, v); this.talk(this.lines(e, v), true); this.sys('hurt');
-      if (a) { const p = this.heart(a); this.spike(p.x, p.y, a.L.s * 0.26, '#ff8a5a'); a.react('hurt', 0.5); this.number(a, this.amount(a, e.dmg), 'dmg', 17); this.plate(a, '反動', { col: '#ff8a5a', px: 12 }); }
+      if (a) { const p = this.heart(a); this.spike(p.x, p.y, a.L.s * 0.26, '#ff8a5a'); a.react('hurt', 0.5); this.meter(a); this.plate(a, '反動', { col: '#ff8a5a', px: 12 }); }
       yield* this.beat(ev, i, 0.5);
     }
     *on_heal(e, v, ev, i) {
       const a = this.who(e); this.tell1(i); this.apply(e, v); this.talk(this.lines(e, v), true); this.ring('heal');
-      if (a) { this.sparkle(a, 12, ['#ffffff', '#8affa8', '#4fd06a']); this.number(a, '+' + this.amount(a, e.heal), 'heal', 18); }
+      if (a) { this.sparkle(a, 12, ['#ffffff', '#8affa8', '#4fd06a']); this.meter(a); this.plate(a, '回復', { col: '#4fd06a', px: 12 }); }
       yield* this.beat(ev, i, 0.55);
     }
     *on_fail(e, v, ev, i) {
@@ -1241,13 +1359,41 @@ const StStage = (() => {
       yield 0.6;
       this.dimTo = 0; this.home(); this.lead = null;
     }
-    /* 所持コスト。数字の本体は上の帯（対戦画面）が持っとる。ここは「今のKOで動いた」ことが分かる一言だけ */
+    /* 所持コスト（陣営の体力）。たおれた子の足もとで、棒が減るところまで見せる。
+       0になって負けが決まる時は、真ん中に大きく出す。控えが元気なまま試合が終わるけん、何で終わったか分からんのがいちばん困る */
     *on_own(e, v, ev, i) {
-      this.tell1(i); this.ring(e.d < 0 ? 'own_down' : 'own_up');
+      let end = false;
+      if (e.d < 0 && e.own <= 0) for (let k = i + 1; k < ev.length && (ev[k].t === 'own' || ev[k].t === 'out'); k++) if (ev[k].t === 'out' && ev[k].side === e.side && ev[k].why === 'cost') end = true;
+      this.tell1(i);
+      if (e.d > 0 && ev.slice(i + 1, i + 9).some((x, k, l) => x.t === 'out' && l.slice(0, k).every(y => y.t === 'own' || y.t === 'faint'))) return;      // このあとすぐ脱落の帯が出る。重ねて出しても読めん（数字は上の得点板に出とる）
+      this.ring(e.d < 0 ? 'own_down' : 'own_up');
       if (e.d > 0) this.talk(this.lines(e, v), true);
-      const S = SIDE[e.side] || SIDE[0], L = e.d < 0 && this.fell && this.fell.side === e.side ? this.fell.L : this.spot(e.side, 0).L, x = clamp(L.cx, 50, W - 50), y = Math.min(H - 10, L.y + (e.d > 0 ? 12 : 4)), text = 'コスト ' + (e.d > 0 ? '+' : '−') + Math.abs(e.d);
-      this.cue(1.0, (g, u, t) => { const w = this.ink.width(text, 12) + 14, al = 1 - seg(u, 0.75, 1), yy = y - out3(u) * 6; g.globalAlpha = al * 0.92; panel(g, x - w / 2, yy - 8, w, 16, e.d > 0 ? S.dark : '#1a1420', S.col, 1.2); g.globalAlpha = 1; this.ink.put(g, text, x, yy + 0.2, 12, e.d > 0 ? 'white' : 'soft', { al, s: 1 + 0.4 * (1 - seg(t, 0, 0.12)) }); }, { lay: 'top', free: true });
-      yield 0.12;
+      this.purse(e, end);
+      if (!end) { yield 0.12; return; }
+      yield 0.62; this.roar(0.9, { gasp: true }); if (!this.calm) SCREEN.trigger({ shake: { power: 5, dur: 0.24 } }, 'impact');
+      yield 0.34;
+    }
+    purse(e, big) {
+      const S = SIDE[e.side] || SIDE[0], full = Math.max(1, (e.max || 100) / (StCfg.RULE.ownMaxMul || 2)), from = e.own - e.d, val = (c, t) => lerp(c.from, c.to, out3(seg(t - c.t0, 0.14, 0.56)));
+      const old = this.cues.find(c => c.purse === e.side && !c.big && c.t < c.d - 0.25);
+      if (old && !big) { old.from = val(old, old.t); old.to = e.own; old.t0 = old.t - 0.1; old.d = old.t + 1.1; return; }      // 1つの技で2体たおれた時は、同じ棒が続けて減る
+      if (old) old.d = old.t + 0.1;
+      const fell = e.d < 0 && this.fell && this.fell.side === e.side ? this.fell.L : null, L = fell || this.spot(e.side, 0).L, near = L.y > 150;
+      const w = big ? 208 : 116, h = big ? 44 : 19, x = big ? W / 2 : clamp(L.cx, w / 2 + 5, W - w / 2 - 5), y = big ? (near ? 104 : 128) : Math.min(H - 11, L.y + (e.d > 0 ? 12 : 5));
+      const c = this.cue(big ? 1.25 : 1.15, (g, u, t) => {
+        const n = val(c, t), al = 1 - seg(t, c.d - 0.2, c.d), out = big && t > 0.6, sh = out && !this.calm ? 3 * Math.max(0, 1 - (t - 0.6) / 0.3) : 0, k = pop(t / 0.16), z = clamp(n / full, 0, 1), a0 = clamp(c.from / full, 0, 1), b0 = clamp(c.to / full, 0, 1);
+        g.globalAlpha = al; g.translate(x + Math.sin(t * 95) * sh, y); g.scale(k, k);
+        panel(g, -w / 2, -h / 2, w, h, out ? '#3a0a14' : NAVY, out ? '#ff5a5a' : S.col, big ? 2 : 1.2);
+        const bx = big ? -w / 2 + 11 : -w / 2 + 38, bw = big ? w - 22 : 48, bh = big ? 11 : 7, by = big ? 5 : -bh / 2;
+        g.fillStyle = '#02040c'; g.fillRect(bx - 1.2, by - 1.2, bw + 2.4, bh + 2.4); g.fillStyle = '#39415e'; g.fillRect(bx, by, bw, bh);
+        if (c.to < c.from) { g.fillStyle = '#ffffff'; g.fillRect(bx, by, bw * z, bh); g.fillStyle = S.col; g.fillRect(bx, by, bw * Math.min(z, b0), bh); }
+        else { g.fillStyle = '#fff3b0'; g.fillRect(bx, by, bw * z, bh); g.fillStyle = S.col; g.fillRect(bx, by, bw * Math.min(z, a0), bh); }
+        g.fillStyle = 'rgba(255,255,255,.34)'; g.fillRect(bx, by, bw * z, bh * 0.38);
+        if (out) { g.strokeStyle = '#ff8a7a'; g.lineWidth = 1.4; g.beginPath(); for (let i = 0; i < 9; i++) { const q = i / 8, px = bx + bw * q, py = by + (i & 1 ? bh + 1 : -1); if (i) g.lineTo(px, py); else g.moveTo(px, py); } g.stroke(); }
+        if (big) { this.ink.put(g, '所持コスト', -w / 2 + 11 + this.ink.width('所持コスト', 14) / 2, -9, 14, 'white'); this.ink.put(g, String(Math.round(n)), w / 2 - 28, -9, 22, out ? 'red' : 'white', { s: out ? 1 + 0.5 * (1 - seg(t, 0.6, 0.78)) : 1 }); }
+        else { this.ink.put(g, 'コスト', -w / 2 + 20, 0.3, 10, 'soft'); this.ink.put(g, String(Math.round(n)), w / 2 - 15, 0.3, 13, c.to < c.from ? 'white' : 'gold'); }
+      }, { lay: 'top', free: true, say: true, purse: e.side, big: !!big, ax: x, ay: y, hw: w / 2, hh: h / 2 });
+      c.from = from; c.to = e.own; c.t0 = 0;
     }
 
     /* ============================================================
@@ -1262,18 +1408,24 @@ const StStage = (() => {
       if (dull) sp.screen = null;
       return sp;
     }
+    /* 持ち上げてから当てる絵（蹴りの脚など）は、画面の上に残っとる高さまでしか上げん。
+       奥の子のそばで撃つと、上げた分がそのまま画面の外へ出て、脚の先が切れて見える */
+    low(sp, A, B) { if (sp.lift > 0) sp.lift = Math.min(sp.lift, Math.max(6, (Math.min(A.y, B.y) - 34) * 0.6)); return sp; }
     /* 技の絵は専用の小さい画面に描いてから広げる（ドットの大きさが技によって変わらんように）。その画面の上の座標 */
     fz(p) { const z = PLACE[this.fmt].fz; return { x: p.x / z, y: p.y / z }; }
-    pts(a, D, to) { return { from: this.fz(this.mouth(a)), to: this.fz(to || this.heart(D)), center: this.fz({ x: W / 2, y: 100 }) }; }
+    pts(a, D, to, from) { return { from: this.fz(from || this.mouth(a)), to: this.fz(to || this.heart(D)), center: this.fz({ x: W / 2, y: 100 }) }; }
     sub(t, phase, pts, rate) { for (const fx of spawnSubFX(t.fx, phase, pts)) this.fxs.push({ fx, rate: rate || 1 }); }
     say2(t, phase, rate) { quiet(() => playMovePhase(t.key, phase, this.tempo * (rate || 1))); }
     /* 発射から当たるまでの秒。式を写すと技ごとにずれるけん、同じ物を1つ空回しして測る */
     reach(t, sp, from, to) {
       const evs = SCREEN.evs; SCREEN.evs = [];
       let T = 0;
-      try { const fx = spawnFX(sp, from, to, t.built, null); while (!fx.hit && T < 6 && fx.state !== 'dead') { fx.update(1 / 60); T += 1 / 60; } } finally { SCREEN.evs = evs; }
+      try { const fx = spawnFX(sp, from, to, t.built, null); this.primed(fx); while (!fx.hit && T < 6 && fx.state !== 'dead') { fx.update(1 / 60); T += 1 / 60; } } finally { SCREEN.evs = evs; }
       return T;
     }
+    /* 光線の絵は、頭に自分の溜めを持っとる。溜めは構えの間に見せ終わっとるけん、そこは飛ばして「放つ」から始める。
+       飛ばさんと、放った後にもう1回溜めが来て、いちばん気持ちいい所がぬるくなる */
+    primed(fx) { if (fx instanceof BeamFX) for (let n = 0; n < 240 && fx.time < fx.sp.charge - 0.001; n++) fx.update(1 / 60); return fx; }
     /* この攻撃で、相手の陣営が最後の1体まで落ちるか（先のイベントに書いてある） */
     lastBlow(ev, i) {
       for (let k = i + 1; k < ev.length; k++) { const t = ev[k].t; if (t === 'out') return ev[k].why !== 'giveup'; if (t === 'act' || t === 'clash' || t === 'turn' || t === 'send' || t === 'tick' || t === 'hit') return false; }
@@ -1297,101 +1449,141 @@ const StStage = (() => {
     /* 奥どうしの撃ち合い（四つ巴）。右におる相手には、右を向いて撃つ */
     turnTo(a, x) { a.flip = !a.near && x > a.L.cx + 6; a.face = a.flip ? 1 : a.dir; }
     ahead(a) { a.flip = false; a.face = a.dir; }
-    /* 大技の名乗り。アニメで技の名前を叫ぶところ。撃つ子と反対側の空いた所へ、帯で滑りこませる */
-    callout(a, e, t, d) {
-      const near = a.near, col = TYPES[e.type] || t.col, name = e.name || '', px = 21, w = Math.min(178, this.ink.width(name, px) + 8), L = w + 44, y = near ? (this.tight ? 125 : 143) : this.tight ? 60 : 72, dark = mix(col, '#060814', 0.74), cat = e.kind === 'support' ? 'support' : e.range;
-      this.cue(d, (g, u, tt) => {
-        const q = 1 - out3(tt / 0.13) + in2(seg(tt, d - 0.12, d)), x = near ? W + 4 - L + q * (L + 24) : -4 - q * (L + 24), h = 13;
-        const band = m => (near ? [[x - m, y + h + m], [x + 12 - m, y - h - m], [W + 200, y - h - m], [W + 200, y + h + m]] : [[x + L + m, y - h - m], [x + L - 12 + m, y + h + m], [-200, y + h + m], [-200, y - h - m]]);
-        poly(g, band(3.4), col); poly(g, band(1.2), '#ffffff'); poly(g, band(0), dark);
-        const x0 = near ? x + 17 : x + 11; this.chip(g, x0 + 8, y, 15, cat, 2); this.ink.put(g, name, x0 + 19, y + 0.4, px, 'white', { a: 0, max: w });
-      }, { lay: 'top', free: true });
+    /* 技の名乗り。アニメで技の名前を叫ぶところ。撃つ子の情報の枠のすぐ隣から、帯で滑りこませる（枠も光るけん、だれの技か迷わん）。
+       大技は大きく、いつもの技は小さく。先っぽの色は陣営の色 */
+    /* 新しく出す物の場所に、前の手の札が残っとったら引っこめる。重なったら、新しい方も古い方も読めん */
+    shoo(x, y, hw, hh) { for (const c of this.cues) if (c.say && c.ax != null && !c.meter && !c.purse && c.t > 0.3 && c.d > c.t + 0.14 && Math.abs(c.ax - x) < c.hw + hw && Math.abs(c.ay - y) < c.hh + hh) c.d = c.t + 0.14; }
+    uncall() { for (const c of this.cues) if (c.call && c.d > c.t + 0.13) c.d = c.t + 0.13; }
+    callout(a, e, t, d, hard, row) {
+      const royal = this.fmt === 'royal', right = a.near || royal, col = TYPES[e.type] || t.col, name = e.name || '', px = hard ? 21 : 14, ic = hard ? 16 : 13, h = hard ? 13 : 9.5, w = Math.min(hard ? 178 : 132, this.ink.width(name, px) + 6), L = w + ic + (hard ? 32 : 26), side = (SIDE[a.side] || SIDE[0]).col;
+      const y = (royal ? 148 : a.near ? (this.tight ? 116 : hard ? 140 : 144) : this.tight ? 58 : hard ? 74 : 68) + (row ? (right ? -25 : 25) : 0), dark = mix(col, '#060814', 0.74), cat = e.kind === 'support' ? 'support' : e.range;
+      this.shoo(right ? W - L / 2 : L / 2, y, L / 2, h + 1);
+      const me = this.cue(d, (g, u, tt) => {
+        const q = 1 - out3(tt / 0.13) + in2(seg(tt, me.d - 0.12, me.d)), x = right ? W + 4 - L + q * (L + 24) : -4 - q * (L + 24), k = h * 0.9;
+        const band = (m, a0, b0) => { const A = a0 == null ? -400 : a0, B = b0 == null ? 0 : b0; return right ? [[x + B - m, y + h + m], [x + B + k - m, y - h - m], [x + L - A, y - h - m], [x + L - A, y + h + m]] : [[x + L - B + m, y - h - m], [x + L - B - k + m, y + h + m], [x + A, y + h + m], [x + A, y - h - m]]; };
+        poly(g, band(hard ? 3.4 : 2.6), col); poly(g, band(1.1), '#ffffff'); poly(g, band(0), side); poly(g, band(0, null, hard ? 7 : 5), dark);
+        const x0 = right ? x + k + (hard ? 9 : 7) : x + 9; this.chip(g, x0 + ic / 2, y, ic, cat, 2); this.ink.put(g, name, x0 + ic + 3, y + 0.4, px, 'white', { a: 0, max: w });
+      }, { lay: 'top', free: true, say: true, call: true });
+    }
+    /* 溜めの終わり。まわりの光が、撃つ口へ吸いこまれる */
+    suck(a, col) {
+      const p = this.mouth(a), s = this.seq, b = a.L.s;
+      this.cue(SEC.hush + SEC.freeze, (g, u) => {
+        const r = b * 0.95 * (1 - in2(u)); g.globalAlpha = 0.95; g.strokeStyle = '#ffffff'; g.lineWidth = 1.4 + 2.6 * u; g.beginPath(); g.arc(p.x, p.y, Math.max(0.5, r), 0, TAU); g.stroke();
+        for (let i = 0; i < 14; i++) { const an = hash3(i, s, 1) * TAU, d0 = b * (0.35 + 1.1 * hash3(i, s, 2)) * (1 - u), l = 10 + 14 * u; g.strokeStyle = i & 1 ? '#ffffff' : col; g.lineWidth = 1.6; g.beginPath(); g.moveTo(p.x + Math.cos(an) * d0, p.y + Math.sin(an) * d0); g.lineTo(p.x + Math.cos(an) * (d0 + l), p.y + Math.sin(an) * (d0 + l)); g.stroke(); }
+        const k = b * 0.12 * (1 + 0.8 * u); pxDisc(g, p.x, p.y, k + 1.8, col); pxDisc(g, p.x, p.y, k * 0.74, '#ffffff'); g.globalAlpha = 1;
+      }, { free: true });
     }
     /* 大きい一撃の集中線。時間止めの間だけ、当たった所へ目を集める */
     rays(p, d) {
       if (this.calm) return;
       const s = this.seq;
-      this.cue(d, (g, u) => { g.globalAlpha = 0.8 * (1 - u * u); for (let i = 0; i < 30; i++) { const an = (i + hash3(i, s, 1)) / 30 * TAU, r = 56 + hash3(i, s, 2) * 44 + u * 46, w = 0.01 + 0.02 * hash3(i, s, 3); poly(g, [[p.x + Math.cos(an) * r, p.y + Math.sin(an) * r], [p.x + Math.cos(an - w) * 460, p.y + Math.sin(an - w) * 460], [p.x + Math.cos(an + w) * 460, p.y + Math.sin(an + w) * 460]], '#ffffff'); } g.globalAlpha = 1; }, { free: true });
+      this.cue(d, (g, u) => { g.globalAlpha = 0.85 * (1 - u * u); for (let i = 0; i < 30; i++) { const an = (i + hash3(i, s, 1)) / 30 * TAU, r = 56 + hash3(i, s, 2) * 44 + u * 46, w = 0.01 + 0.02 * hash3(i, s, 3); poly(g, [[p.x + Math.cos(an) * r, p.y + Math.sin(an) * r], [p.x + Math.cos(an - w) * 460, p.y + Math.sin(an - w) * 460], [p.x + Math.cos(an + w) * 460, p.y + Math.sin(an + w) * 460]], '#ffffff'); } g.globalAlpha = 1; }, { free: true });
     }
-    /* 体ごとぶつかりに行く技（突進の動きを持っとらん近接）。当たる瞬間に、ちょうど届く */
-    *stepIn(a, D, to, T) {
-      const go = clamp(T * 0.8, 0.1, 0.24);
-      yield Math.max(0, T - go);
-      a.aim = { x: to.x - a.face * (D.L.s * 0.34 + a.L.s * 0.16), y: D.L.y + (a.near ? 5 : -3), s: D.L.s }; a.ghost = 0.9;
-      yield* this.ease(go, u => { a.run = 0.86 * in2(u); });
-      yield 0.12;
-      a.ghost = 0;
-      yield* this.ease(0.26, u => { a.run = 0.86 * (1 - out3(u)); });
-      a.run = 0; a.aim = null;
+    /* 近接（突進の動きを持っとらん技）は、技を出す前に相手の目の前まで踏みこむ。
+       技の絵が先で体が後やと、見えん相手に殴られたあとで本人が走ってくる絵になる */
+    *dash(a, D, to) {
+      a.aim = { x: to.x - a.face * (D.L.s * 0.36 + a.L.s * 0.17), y: D.L.y + (a.near ? 5 : -3), s: D.L.s }; a.ghost = 1;
+      const x0 = a.L.cx, y0 = a.L.y, s = this.seq;
+      this.cue(0.26, (g, u) => { g.globalAlpha = 0.7 * (1 - u); g.fillStyle = '#ffffff'; for (let k = 0; k < 7; k++) { const q = hash3(k, s, 1), h = a.L.s * (0.1 + 0.7 * hash3(k, s, 2)), X = lerp(x0, a.aim ? a.aim.x : to.x, q * 0.8), Y = lerp(y0, D.L.y, q * 0.8) - h, l = a.L.s * (0.3 + 0.3 * hash3(k, s, 3)); g.fillRect(a.face > 0 ? X - l : X, Y, l, 1.6); } g.globalAlpha = 1; }, { lay: 'back' });
+      yield* this.ease(SEC.dash, u => { a.run = 0.88 * (1 - (1 - u) * (1 - u)); a.lunge = Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.8); });
+      a.ghost = 0; a.lunge = 0;
+    }
+    /* 当てたら、跳んでもどる */
+    *bounce(a, S) {
+      const t0 = this.now; yield () => S.landed || S.left <= 0 || this.now - t0 > 2.5;
+      yield 0.13;
+      const r0 = a.run; a.ghost = 0.6;
+      yield* this.ease(0.25, u => { a.run = r0 * (1 - out3(u)); a.hop = Math.sin(u * Math.PI) * 12 * a.mv; });
+      a.run = 0; a.hop = 0; a.ghost = 0; a.aim = null;
     }
 
     *on_act(e, v, ev, i) {
-      const a = this.who(e), t = this.trick(e.m, e.i, e);
-      this.talk(this.lines(e, v), false, false, e.kind === 'support' ? 'support' : e.range);
+      const a = this.who(e), t = this.trick(e.m, e.i, e), cat = e.kind === 'support' ? 'support' : e.range;
+      this.talk(this.lines(e, v), false, false, cat);
       { const m = v.mons[e.m]; if (m && this.actors[e.m]) { this.actors[e.m].moves = m.moves || []; if (m.cd) this.actors[e.m].cd[e.i] = m.cd[e.i]; } }   // 使った技の印は、この場で暗くなる
       if (!a) { this.tell1(i); yield 0.3; return; }
-      const to = (e.to || []).map(id => this.actors[id]).filter(x => x && x.L && x.on), D0 = to[0] || a, self = D0.side === a.side && e.kind === 'support';
+      const to = (e.to || []).map(id => this.actors[id]).filter(x => x && x.L && x.on), D0 = to[0] || a, foe = D0 !== a && !(D0.side === a.side && cat === 'support');
       const res = {}; for (const r of e.res || []) res[r.m] = r;
-      const fin = this.lastBlow(ev, i), hard = e.kind !== 'support' && (t.power >= 52 || t.wide || fin);
-      const S = { e, a, t, hard, fin, i, left: 0, rate: 1, first: true }, old = this.fxs.slice();
+      const fin = this.lastBlow(ev, i), hard = cat !== 'support' && (t.power >= 52 || t.wide || fin), step = cat === 'melee' && !t.rush && foe;
+      const S = { e, a, t, hard, fin, i, left: 1, rate: 1, lim: t.wide ? SEC.wide : cat === 'support' ? SEC.aid : step ? SEC.close : t.beam ? SEC.beam : cat === 'ranged' && !t.rush ? SEC.shot : SEC.reach, first: true, from: null, landed: false }, old = this.fxs.slice();
+      const call = this.tight ? SEC.callTight : SEC.call, cast = +t.def.cast || 0, prep = SEC.prep + Math.min(SEC.prepMax, cast * 0.4) * (hard ? 1 : 0.7) + (hard ? (this.tight ? SEC.bigTight : SEC.big) : 0);
 
-      this.lead = a; a.top = true; if (!self) this.turnTo(a, D0.L.cx);
-      yield SEC.call;
+      /* だれが・なにを・だれに。撃つ子の枠が光って技の名前が出て、狙われた子の足もとに輪が閉じる */
+      this.lead = a; a.top = true; if (foe) this.turnTo(a, D0.L.cx);
+      this.only([a].concat(to));
+      if (this.tight && foe) for (const D of to) if (D !== a) D.mark = { t: 0, col: (SIDE[a.side] || SIDE[0]).col };
+      this.callout(a, e, t, call + prep + (hard ? 0.5 : 0.36), hard);
+      yield call;
 
       /* かばう子は、撃たれる前に味方の前へ出とく */
       if (e.cover && D0.side !== a.side) { const mate = this.actors.find(x => x.on && x.side === D0.side && x !== D0); if (mate) { D0.goal = { x: (mate.L.cx - D0.L.cx) * 0.86 + D0.dir * 8, y: (mate.L.y - D0.L.y) * 0.86 + (D0.near ? 3 : 5) }; this.par(this.stepUp(D0, a)); } }
       const goal = (D) => { const p = this.heart(D); if (e.cover && D.goal) { p.x = this.heart0(D).x + D.goal.x; p.y = this.heart0(D).y + D.goal.y; } return p; };
 
-      const from = this.fz(this.mouth(a)), sp = this.spec(t, a), P0 = goal(D0), hitT = this.reach(t, sp, from, this.fz(P0)), rate = S.rate = clamp(hitT / SEC.reach, 1, 2.4), T = Math.min(hitT / rate, SEC.reach);
-      const cast = +t.def.cast || 0, prep = SEC.prep + Math.min(SEC.prepMax, cast * 0.4) * (hard ? 1 : 0.7);
+      const P0 = goal(D0), at = this.mouth(a); if (step) S.from = { x: P0.x - a.face * (D0.L.s * 0.44 + 5), y: P0.y + 2 };
+      const hitT = this.reach(t, this.spec(t, a), this.fz(S.from || at), this.fz(P0)), rate = S.rate = clamp(hitT / S.lim, 1, 3.4), T = Math.min(hitT / rate, S.lim), hush = hard && foe ? SEC.hush : 0;
 
       /* 構え。溜めの動きは「当たる瞬間」が合うように縮める（尻から落ちてくる技は、落ちた所と爆発がずれたら台無し） */
-      if (t.rush && !self) a.aim = { x: P0.x - a.face * D0.L.s * 0.1, y: D0.L.y, s: D0.L.s };
+      if (t.rush && foe) a.aim = { x: P0.x - a.face * D0.L.s * 0.1, y: D0.L.y, s: D0.L.s };
       this.say2(t, 'cast'); this.sub(t, 'cast', this.pts(a, D0, P0), rate);
       a.charging = true;
-      if (!a.schedule(t.def, 'cast', Math.max(0.8, (cast + hitT) / (prep + T)))) a.play('charge', Math.max(0.42, prep));
-      this.gather(a, t, prep, hard); this.par(this.heatUp(a, t.col, prep, hard ? 0.9 : 0.55));
-      if (hard) { this.callout(a, e, t, prep + 0.34); this.ripple(a.L.cx, a.L.y - 2, a.L.s * 0.75, t.col, { d: prep }); }
+      if (!a.schedule(t.def, 'cast', Math.max(0.8, (cast + hitT) / (prep + hush + T)))) a.play('charge', Math.max(0.42, prep + hush));
+      this.gather(a, t, prep, hard); this.par(this.heatUp(a, t.col, prep, hard ? 0.95 : 0.55));
+      if (hard) this.ripple(a.L.cx, a.L.y - 2, a.L.s * 0.75, t.col, { d: prep });
       this.dimTo = hard ? 0.52 : 0.2;
-      if (hard) { this.look(lerp(W / 2, a.L.cx, 0.55), lerp(H / 2, a.L.y - a.L.s * 0.5, 0.6), 1.16, 6); this.roar(0.55); }
+      if (hard) { this.look(lerp(W / 2, a.L.cx, 0.55), lerp(H / 2, a.L.y - a.L.s * 0.5, 0.6), 1.18, 6); this.roar(0.55); }
       yield prep;
+
+      /* 大技だけ：息をのむ間 → 全部止まる → 放つ。溜めと解放の落差が、技の重さに見える */
+      if (hush) { this.suck(a, t.col); this.dimTo = 0.66; this.look(lerp(W / 2, a.L.cx, 0.62), lerp(H / 2, a.L.y - a.L.s * 0.5, 0.66), 1.24, 9); yield hush; this.stop = Math.max(this.stop, SEC.freeze); yield; }
       a.charging = false;
 
       /* 発射 */
-      this.say2(t, 'fire', rate); a.schedule(t.def, 'fire', rate); this.sub(t, 'fire', this.pts(a, D0, P0), rate);
-      if (hard && !self) this.look(lerp(W / 2, P0.x, 0.6), lerp(H / 2, P0.y, 0.6), 1.12, 7);
-      if (t.range === 'melee' && !t.rush && !self) this.par(this.stepIn(a, D0, P0, T));
+      if (step) { this.par(this.bounce(a, S)); yield* this.dash(a, D0, P0); }
+      this.say2(t, 'fire', rate); this.sub(t, 'fire', this.pts(a, D0, P0, S.from), rate);
+      if (step && !t.fire) this.par(this.later(Math.max(0, T - 0.17), () => a.play('attack', 0.52))); else a.schedule(t.def, 'fire', rate);      // 突き出す所と、当たる所を合わせる
+      if (hush) {
+        this.look(lerp(W / 2, P0.x, 0.62), lerp(H / 2, P0.y, 0.62), 1.15, 12);
+        if (!step && !t.rush && !t.wide) { this.spike(at.x, at.y, a.L.s * 0.4, t.col, { d: 0.16 }); this.glow(at.x, a.L.y - 2, a.L.s * 1.4, t.col, 0.4, 0.8); this.par(this.shove(a, 7)); }
+        if (!this.calm) SCREEN.trigger({ shake: { power: 3, dur: 0.14 } }, 'impact');
+      }
       const list = t.wide || !to.length ? [D0] : to;
       S.left = list.length;
       list.forEach((D, n) => this.par(this.shot(S, D, goal(D), res, n, t.wide ? to : [D])));
       const t0 = this.now;
       yield () => S.left <= 0 || this.now - t0 > 3;
 
-      const n = ev[i + 1];
-      yield e.kind === 'support' ? 0.16 : n && (LIGHT[n.t] || n.t === 'faint') ? SEC.afterShort : this.tight ? SEC.afterTight : SEC.after;
+      const n = ev[i + 1], note = (e.res || []).some(r => r.read || r.lost || r.combo || r.endure);
+      yield cat === 'support' ? 0.16 : n && (LIGHT[n.t] || n.t === 'faint') ? SEC.afterShort : (this.tight ? SEC.afterTight : SEC.after) + (note ? (this.tight ? SEC.savorTight : SEC.savor) : 0);
       for (const x of this.fxs) if (!old.includes(x)) x.rate *= 1.7;                              // 残り火は早めに片づける。次の子の見せ場にかぶる
-      this.dimTo = 0; this.home(); a.top = false; this.lead = null; this.ahead(a);
+      for (const D of to) D.mark = null;
+      this.dimTo = 0; this.home(); a.top = false; this.lead = null; this.only(null); this.ahead(a);
     }
 
+    /* 画面いっぱいの技の絵を、どれだけ持ち上げるか（場の px）。元の絵の地面は、紙の高さの何割目かで決まっとる */
+    under0(t, D) { return Math.round((t.fx.generator === 'bombing_move' ? 0.78 : 0.72) * DEEP - (D.near ? D.L.y - 26 : D.L.y + 7)); }
     /* 1体へ向けた1発。all＝この1発を受ける子たち（画面いっぱいの技は全員） */
     *shot(S, D, to, res, n, all) {
       const { a, t, rate } = S;
       try {
         if (n) yield n * 0.09;
-        const A = this.fz(this.mouth(a)), B = this.fz(to), sp = this.spec(t, a, n > 0), T = Math.min(this.reach(t, sp, A, B) / rate, SEC.reach);
+        /* 画面いっぱいの技は、的の足もとを地面にする（元の絵は手前の足もとに合わせてあって、奥を撃っても手前だけが割れる） */
+        const deep = t.wide ? this.under0(t, D) : null;
+        const A = this.fz(S.from || this.mouth(a)), B = this.fz({ x: to.x, y: to.y + (deep || 0) }), sp = this.low(this.spec(t, a, n > 0), A, B), bolt = t.range === 'ranged' && !t.rush && !t.beam && t.kind !== 'support', T = Math.min(this.reach(t, sp, A, B) / rate, S.lim) * (bolt ? SEC.touch : 1);
         let done = false;
-        const fx = spawnFX(sp, A, B, t.built, () => { done = true; }), t0 = this.now;
-        this.fxs.push({ fx, rate }); this.shine(fx, t, D);
+        const fx = this.primed(spawnFX(sp, A, B, t.built, () => { done = true; })), t0 = this.now, x = { fx, rate, t: 0, T, p: bolt ? 1.2 : 1, deep };
+        this.fxs.push(x); if (!t.wide) this.shine(fx, t, D);
         /* 避ける子は、当たる少し前に跳ぶ。画面いっぱいの技は、当たる瞬間に1人だけ跳ぶ */
         const only = all.length === 1 ? res[D.id] : null;
         if (only && only.t === 'dodge') {
           yield Math.max(0, T - 0.17);
-          whiff(fx); this.dodge(D); this.told(S); this.apply(only);
+          whiff(fx); this.dodge(D); this.told(S); this.apply(only); D.mark = null; this.uncall();
           yield 0.34;
           return;
         }
         yield () => done || this.now - t0 >= T;
         if (!done) fx.doHit();                        // 絵が長い技は、絵の途中でも時間で当てる
+        x.rate = Math.min(x.rate, 1.25);              // 早回しは届くまで。当たった後の絵まで早送りしたら、当たりが軽く見える
         this.touch(S, D, to, n);
         for (let k = 0; k < all.length; k++) {
           const r = res[all[k].id];
@@ -1404,9 +1596,9 @@ const StStage = (() => {
     /* 当たった瞬間の、技のほうの出来事 */
     touch(S, D, to, n) {
       const { a, t, rate } = S;
-      this.told(S);
+      this.told(S); S.landed = true; D.mark = null; this.uncall();
       if (!n) { this.say2(t, 'impact', rate); a.schedule(t.def, 'impact', rate); }
-      this.sub(t, 'impact', this.pts(a, D, to), rate);
+      this.sub(t, 'impact', this.pts(a, D, to, S.from), rate);
       this.glow(to.x, D.L.y - 2, D.L.s * 1.5, t.col, 0.5, S.hard ? 0.75 : 0.5);
     }
 
@@ -1428,19 +1620,19 @@ const StStage = (() => {
       }, { lay: 'floor' });
     }
 
-    /* 1体に入った一撃。連続技は1発ずつ刻んで、最後に合計を出す */
+    /* 1体に入った一撃。連続技は1発ずつ刻んで、棒もそのたびに減る */
     *blow(S, D, r) {
       if (r.hits && r.hits.length > 1) {
-        const h0 = D.hp, all = r.hits.reduce((m, x) => m + x, 0) || 1; let sum = 0;
-        for (let k = 0; k < r.hits.length; k++) {
-          sum += r.hits[k];
-          if (k < r.hits.length - 1) { D.hp = Math.max(r.hp, h0 - (h0 - r.hp) * sum / all); D.wait = 0.2; } else this.apply(r);
+        const h0 = D.hp, all = r.hits.reduce((m, x) => m + x, 0) || 1, N = r.hits.length, cnt = { n: 0 }; let sum = 0;
+        this.plate(D, () => cnt.n + '回', { col: '#ffd23a', px: 14, d: N * 0.11 + 0.1 });
+        for (let k = 0; k < N; k++) {
+          sum += r.hits[k]; cnt.n = k + 1;
+          if (k < N - 1) { D.hp = Math.max(r.hp, h0 - (h0 - r.hp) * sum / all); D.wait = 0.4; D.pang = 0.8; } else this.apply(r);
           const p = this.heart(D), dx = (hash3(k, D.id, 3) - 0.5) * D.L.s * 0.6, dy = (hash3(k, D.id, 4) - 0.5) * D.L.s * 0.4;
-          this.spike(p.x + dx, p.y + dy, D.L.s * 0.2, S.t.col); this.number(D, this.amount(D, r.hits[k]), 'dmg', 14, { dx, dy: dy - 4, d: 0.6 });
-          D.react('hurt', 0.4); D.white = 0.8; this.par(this.fade(D, 0.09)); this.sys('hurt'); this.stop = 0.03;
+          this.spike(p.x + dx, p.y + dy, D.L.s * 0.24, S.t.col); this.meter(D);
+          D.react('hurt', 0.4); D.white = 0.8; D.jolt = 0.6; this.par(this.fade(D, 0.09)); this.sys('hurt'); this.stop = 0.035;
           yield 0.1;
         }
-        yield 0.06;
       }
       this.pain(S, D, r);
     }
@@ -1448,43 +1640,51 @@ const StStage = (() => {
       this.apply(r);
       const k = clamp((r.real || 0) / Math.max(1, D.max), 0, 1), ko = r.hp <= 0, p = this.heart(D), big = k >= 0.42 || ko, multi = r.hits && r.hits.length > 1;
       /* 時間止め。大きいほど長い。ここが「当たった」の手ごたえそのもの */
-      this.stop = Math.max(this.stop, 0.05 + 0.06 * Math.min(1, k / 0.5)); D.jolt = 0.5 + k * 1.4;
+      this.stop = Math.max(this.stop, 0.055 + 0.085 * Math.min(1, k / 0.5)); D.jolt = 0.6 + k * 1.6;
       D.react(big ? 'knockback' : 'hurt', big ? 0 : 0.62); D.white = 1; this.par(this.fade(D, 0.13));
       if (!D.near && S.a.on && S.a !== D && S.a.L.cx > D.L.cx + 6 && !S.a.near) D.face = 1;      // 右から撃たれたら、左へのけぞる
-      if (big) { this.rays(p, 0.22); this.dim = Math.max(this.dim, 0.62); }                       // 一瞬まわりを落として、当たった所だけを見せる
-      this.sys('hurt');
-      this.spike(p.x, p.y, D.L.s * (0.26 + 0.34 * Math.min(1, k * 1.8)), S.t.col, { d: 0.16 + 0.1 * k });
+      if (big) { this.rays(p, 0.24); this.dim = Math.max(this.dim, 0.62); if (!this.calm) this.snap = 0.05; }      // 一瞬まわりを落として、当たった所だけを見せる
+      this.sys('hurt'); this.meter(D);
+      this.spike(p.x, p.y, D.L.s * (0.3 + 0.36 * Math.min(1, k * 1.8)), S.t.col, { d: 0.16 + 0.1 * k });
       this.burst(p.x, p.y, { n: 8 + Math.round(k * 26), cols: [S.t.col, '#ffffff', mix(S.t.col, '#ffffff', 0.5)], sp: 120 + 240 * k, size: 3 + 4 * k, grav: 160, d: 0.5 });
-      this.number(D, this.amount(D, r.dmg), k >= 0.3 || ko ? 'dmgBig' : 'dmg', 17 + 3 * Math.round(7 * Math.min(1, k * 1.7)), { dy: multi ? -8 : 0 });
-      if (k >= 0.24 && !this.calm) SCREEN.trigger({ shake: { power: clamp(2 + k * 9, 2, 8), dur: 0.18 + k * 0.24 } }, 'impact');
-      if (k >= 0.24 && !this.less()) this.cam.z += 0.03 + 0.05 * Math.min(1, k);
+      if (k >= 0.2 && !this.calm) SCREEN.trigger({ shake: { power: clamp(2 + k * 10, 2, 8), dur: 0.18 + k * 0.24 } }, 'impact');
+      if (k >= 0.2 && !this.less()) this.cam.z += 0.03 + 0.06 * Math.min(1, k);
       if (S.fin && !this.less()) this.par(this.linger());
 
-      if (r.cover) { this.shield(D, '#4a9cff', 0.6); this.plate(D, 'かばった！', { col: '#8ac4ff', px: 12 }); }
-      if (multi) this.plate(D, r.hits.length + '回　当たった！', { col: '#ffd23a', px: 12 });
-      else if (!r.read && !r.lost && !r.combo && r.feel === 'big') this.plate(D, '会心の一撃！', { col: '#ff8a3a', px: 13 });
-      else if (!r.read && !r.lost && !r.combo && r.feel === 'small') this.plate(D, '浅い…', { col: '#7a86a8', px: 11, st: 'dim' });
-      /* 三すくみの勝ち負け。何が何に勝ったのかを、分類の印でそのまま見せる */
+      if (r.cover) { this.shield(D, '#4a9cff', 0.6); this.plate(D, 'かばった！', { col: '#8ac4ff', px: 13 }); }
+      if (multi) this.plate(D, r.hits.length + '回　当たった！', { col: '#ffd23a', px: 13 });
+      else if (!r.read && !r.lost && !r.combo && r.feel === 'big') this.plate(D, '会心！', { col: '#ff8a3a', px: 16, st: 'gold' });
+      else if (!r.read && !r.lost && !r.combo && r.feel === 'small') this.plate(D, '浅い…', { col: '#7a86a8', px: 12, st: 'dim' });
+      /* 三すくみの勝ち負け。読み勝った子を祝って、読まれた子は冷や汗 */
       const mine = S.e.range || S.t.range;
-      if (r.read) { this.plate(D, '読み勝ち！', { col: GOLD, px: 16, st: 'gold', icons: [mine, BEATS[mine]], d: 1.15 }); this.ring('read'); }
-      if (r.lost) this.plate(D, '読まれた…', { col: '#6a7ab0', px: 13, st: 'soft', icons: [Object.keys(BEATS).find(x => BEATS[x] === mine), mine], d: 1.05 });
-      if (r.combo) { this.plate(D, '連携！', { col: '#ff7ad0', px: 15, d: 1.05 }); this.ring('combo', { n: 2 }); this.ripple(D.L.cx, D.L.y - 2, D.L.s * 0.9, '#ff9ae0', { d: 0.5 }); }
-      if (r.endure) { this.shield(D, '#ffd23a', 0.7); this.plate(D, 'ふんばった！', { col: '#ffd23a', px: 15, st: 'gold', d: 1.15 }); this.ring('endure'); }
-      const L = this.lines(r, this.job ? this.job.v : this.view).filter(s => !(r.hits && /回　当たった/.test(s))); if (L.length) this.talk([L.join('　')], true);
+      /* 「読まれた…」は、自分の上に「読み勝ち！」が出とる子には重ねん。まとめて撃つと片方に勝って片方に負けることがあるけど、負けは相手の側の帯で分かる */
+      const lost = x => { if (!this.cues.some(c => c.verdict === x.id)) this.plate(x, '読まれた…', { col: '#6f7fb0', px: 12, st: 'dim', d: 0.9 }); };
+      if (r.read) { this.verdict(S.a, mine, BEATS[mine]); if (!ko) this.par(this.later(0.3, () => { this.sweat(D, 3); lost(D); })); }
+      if (r.lost) { this.shield(D, GOLD, 0.5); this.verdict(D, Object.keys(BEATS).find(x => BEATS[x] === mine), mine); this.sweat(S.a, 4); this.par(this.later(0.3, () => lost(S.a))); }
+      if (r.combo) { this.plate(D, '連携！', { col: '#ff7ad0', px: 16, d: 1.05 }); this.ring('combo', { n: 2 }); this.ripple(D.L.cx, D.L.y - 2, D.L.s * 0.9, '#ff9ae0', { d: 0.5 }); }
+      if (r.endure) { this.shield(D, '#ffd23a', 0.7); this.plate(D, 'ふんばった！', { col: '#ffd23a', px: 16, st: 'gold', d: 1.15 }); this.ring('endure'); }
+      const L = this.lines(r, this.job ? this.job.v : this.view).filter(s => !(r.hits && /回　当たった/.test(s)) && !(r.delayed && /^予知して/.test(s))); if (L.length) this.talk([L.join('　')], true);
 
-      if (r.read) this.roar(0.92, { cheer: 0.7, wave: true, flash: 5 });
-      else if (r.endure) this.roar(0.95, { cheer: 0.8, flash: 5 });
+      if (r.endure) this.roar(0.95, { cheer: 0.8, flash: 5 });
       else if (ko) this.roar(0.8, { gasp: true });
       else if (S.hard || k > 0.34 || r.combo) this.roar(0.78, { cheer: 0.3 + k * 0.6, flash: S.hard ? 4 : 0 });
       else this.roar(0.42 + k * 0.6);
     }
     /* とどめの一撃は、当たった所で時間がのびる */
-    *linger() { this.slow = 0.28; this.look(this.cam.tx, this.cam.ty, 1.26, 12); this.duck(1.1, 0.25); yield 0.09; this.slow = 1; }
+    *linger() { this.slow = 0.28; this.look(this.cam.tx, this.cam.ty, 1.26, 12); this.duck(1.1, 0.25); yield 0.1; this.slow = 1; }
     dodge(D) {
-      D.react('dodge', 0.6); D.veil = '#8adcff'; this.sys('dodge'); this.plate(D, 'ひらり！', { col: '#4ac8ff', px: 14 });
+      D.react('dodge', 0.62); D.veil = '#8adcff'; this.sys('dodge'); this.plate(D, 'ひらり！', { col: '#4ac8ff', px: 15 }); this.par(this.leap(D));
       const p = this.heart(D), d = -D.dir, s = this.seq;
       this.cue(0.34, (g, u) => { g.globalAlpha = 1 - u; g.fillStyle = '#d8f4ff'; for (let k = 0; k < 6; k++) { const y = p.y + (hash3(k, s, 1) - 0.5) * D.L.s * 0.8, w = D.L.s * (0.3 + 0.5 * hash3(k, s, 2)) * (1 - u * 0.5), x = p.x + d * out3(u) * D.L.s * 0.55; g.fillRect(d > 0 ? x - w : x, y, w, 1.6); } g.globalAlpha = 1; });
       this.roar(0.6, { cheer: 0.35 });
+    }
+    /* 横っ跳びに、高さと横幅を足す。技が「さっきまで居った所」を通りすぎるのが見えんと、当たったように見える */
+    *leap(D) {
+      const x = -D.dir * (this.tight ? 6 : 24), y = D.L.s * 0.24;
+      yield* this.ease(0.15, u => { D.shift = { x: x * out3(u), y: 0 }; D.hop = y * out3(u); });
+      yield 0.12;
+      yield* this.ease(0.26, u => { const q = 1 - u * u; D.shift = { x: x * q, y: 0 }; D.hop = y * q; });
+      D.shift = null; D.hop = 0;
     }
     /* かばう：味方と技のあいだへ体を入れる。技が当たるまで居って、もどる */
     *stepUp(D, a) {
@@ -1508,9 +1708,9 @@ const StStage = (() => {
       yield 0.42;
       this.omens = this.omens.filter(o => !(o.side === D.side && o.slot === D.slot && o.at <= now));
       const to = this.heart(D), sp = this.spec(t, a, false, true), A = this.fz({ x: to.x + (D.near ? 60 : -60), y: -24 }), B = this.fz(to), T0 = this.reach(t, sp, A, B), rate = clamp(T0 / 0.7, 1, 2.4), T = Math.min(T0 / rate, 0.8);
-      const S = { e: { ...e, range: 'ranged' }, a, t, hard: true, fin: this.lastBlow(ev, i), i, left: 1, rate, first: true };
+      const S = { e: { ...e, range: 'ranged' }, a, t, hard: true, fin: this.lastBlow(ev, i), i, left: 1, rate, lim: 1, first: true, from: null, landed: false };
       let done = false; const fx = spawnFX(sp, A, B, t.built, () => { done = true; }), t0 = this.now;
-      this.say2(t, 'fire', rate); this.fxs.push({ fx, rate }); this.shine(fx, t, D);
+      this.say2(t, 'fire', rate); this.fxs.push({ fx, rate, t: 0, T, p: 1.6 }); this.shine(fx, t, D);
       yield () => done || this.now - t0 >= T;
       if (!done) fx.doHit();
       this.told(S); this.say2(t, 'impact', rate); this.sub(t, 'impact', { from: A, to: B, center: this.fz({ x: W / 2, y: 100 }) }, rate); this.glow(to.x, L.y - 2, L.s * 1.5, t.col, 0.5, 0.75);
@@ -1529,41 +1729,43 @@ const StStage = (() => {
       for (const x of [e.a, e.b]) { const m = v.mons[x.m], q = this.actors[x.m]; if (m && q) { q.moves = m.moves || []; if (m.cd) q.cd[x.i] = m.cd[x.i]; } }
       if (!A || !B || !A.on || !B.on) { this.tell1(i); yield 0.4; return; }
 
-      this.dimTo = 0.5; A.top = B.top = true; this.lead = A; this.turnTo(A, B.L.cx); this.turnTo(B, A.L.cx);
+      this.dimTo = 0.5; A.top = B.top = true; this.lead = A; this.only([A, B]); this.turnTo(A, B.L.cx); this.turnTo(B, A.L.cx);
+      const same = A.near === B.near || this.fmt === 'royal';
+      [[A, e.a, ta], [B, e.b, tb]].forEach(([q, x, t], n) => this.callout(q, { name: x.name, type: x.type || t.def.type, range: 'ranged' }, t, 0.95, false, same ? n : 0));
       const mid0 = { x: (A.L.cx + B.L.cx) / 2, y: (this.mouth(A).y + this.mouth(B).y) / 2 }; this.look(lerp(W / 2, mid0.x, 0.5), lerp(H / 2, mid0.y, 0.6), 1.1, 5);
-      yield 0.08;
+      yield 0.2;
       this.say2(ta, 'cast'); this.say2(tb, 'cast');
       for (const [a, t] of [[A, ta], [B, tb]]) { a.charging = true; a.play('charge', 0.46); this.gather(a, t, 0.36, true); this.par(this.heatUp(a, t.col, 0.36, 0.9)); }
       yield 0.36;
 
       /* 両方の口元を結ぶ、まっすぐな1本の線。山なりの技もここだけは平らに飛ばす（そろわんと、ぶつかって見えん） */
       const PA = this.mouth(A), PB = this.mouth(B), at = x => ({ x: lerp(PA.x, PB.x, x), y: lerp(PA.y, PB.y, x) });
-      const make = (a, t, p, q) => { a.charging = false; const f = a === A ? B : A; if (t.rush) a.aim = { x: f.L.cx, y: f.L.y, s: f.L.s }; else a.schedule(t.def, 'fire', 1); const fx = spawnFX(this.spec(t, a, true, true), this.fz(p), this.fz(q), t.built, null), o = { fx, rate: 1, x: 0, a, t }; pin(fx); o.front = () => { setFront(fx, o.x); if (t.rush && a.aim) a.run = o.x; }; this.fxs.push(o); return o; };
+      const make = (a, t, p, q) => { a.charging = false; const f = a === A ? B : A; if (t.rush) a.aim = { x: f.L.cx, y: f.L.y, s: f.L.s }; else a.schedule(t.def, 'fire', 1); const fx = spawnFX(this.spec(t, a, true, true), this.fz(p), this.fz(q), t.built, null), o = { fx, rate: 1, x: 0, a, t }; pin(fx); o.front = () => { setFront(fx, o.x); if (t.rush && a.aim) a.run = o.x < 0.55 ? o.x * 0.56 : lerp(0.31, 1, (o.x - 0.55) / 0.45); }; this.fxs.push(o); return o; };
       const fa = make(A, ta, PA, PB), fb = make(B, tb, PB, PA);
       this.say2(ta, 'fire'); this.say2(tb, 'fire');
-      yield* this.ease(0.32, u => { fa.x = fb.x = 0.49 * Math.pow(u, 1.5); });
+      yield* this.ease(0.3, u => { fa.x = fb.x = 0.49 * Math.pow(u, 1.7); });
 
       /* ぶつかった */
       this.tell1(i); this.sys('clash'); this.roar(1, { cheer: 0.8, flash: 10, wave: true }); this.duck(0.8, 0.4);
-      let m = at(0.5); this.stop = 0.07;
+      let m = at(0.5); this.stop = 0.1; if (!this.calm) this.snap = 0.05;
       this.boom(m, 0.9, [ta.col, tb.col]);
-      const beams = e.kind === 'beam', hold = beams ? 0.62 : e.kind === 'cross' ? 0.2 : 0.16, win = e.win >= 0 ? (e.win === e.a.m ? 1 : -1) : 0;
-      const part = sat(e.a.score / Math.max(1, e.a.score + e.b.score)); this.gauge(A, B, part, hold + 0.7);
-      if (beams) this.par(this.grind(at, () => fa.x, hold, [ta.col, tb.col]));
-      yield* this.ease(hold, u => { const q = beams ? 0.49 + Math.sin(u * 19) * 0.03 * (1 - u * 0.4) + win * 0.12 * u * u : 0.49; fa.x = q; fb.x = 0.98 - q; });
+      const beams = e.kind === 'beam', hold = beams ? 0.72 : 0.36, win = e.win >= 0 ? (e.win === e.a.m ? 1 : -1) : 0;
+      const part = sat(e.a.score / Math.max(1, e.a.score + e.b.score)); this.gauge(A, B, part, hold + 0.1, m);
+      this.par(this.grind(at, () => fa.x, hold, [ta.col, tb.col]));
+      yield* this.ease(hold, u => { const q = 0.49 + Math.sin(u * (beams ? 19 : 26)) * (beams ? 0.035 : 0.018) * (1 - u * 0.4) + win * (beams ? 0.14 : 0.05) * u * u; fa.x = q; fb.x = 0.98 - q; });
 
       const end = o => { o.fx.state = 'dead'; };
       if (e.out === 'cancel' || !win) {
         m = at(0.5); end(fa); end(fb); this.stop = 0.05;
-        this.boom(m, 1.5, [ta.col, tb.col, '#ffffff']); this.banner('相殺！', clamp(m.x, 80, W - 80), this.under(m), 30, 'gold', 0.85);
+        this.boom(m, 1.5, [ta.col, tb.col, '#ffffff']); this.banner('相殺！', clamp(m.x, 80, W - 80), this.under(m), 32, 'gold', 1);
         this.talk(this.lines(e, v)); for (const q of [A, B]) { q.aim = null; q.run = 0; q.jolt = 0.6; this.par(this.shove(q, 13)); }
-        yield 0.62;
+        yield 0.72;
       } else {
         /* 勝った方がそのまま押し通る。負けた方の技は、押されて消える */
         const w = win > 0 ? fa : fb, l = win > 0 ? fb : fa, D = l.a, r = (e.res || [])[0], x0 = w.x, y0 = l.x;
         if (!isBeam(l.fx)) { end(l); this.burst(at(fa.x).x, at(fa.x).y, { n: 16, cols: [l.t.col, '#ffffff'], sp: 220, size: 5, d: 0.4 }); }
         this.sys(e.out === 'pierce' ? 'pierce' : 'clash'); this.talk(this.lines(e, v));
-        this.banner(e.out === 'pierce' ? '貫通！' : '押し勝った！', clamp(at(0.5).x, 90, W - 90), this.under(at(0.5)), 25, 'gold', 0.8);
+        { const q = at(0.5), wx = w.a.L.cx; this.banner(e.out === 'pierce' ? '貫通！' : '押し勝った！', clamp(lerp(q.x, wx, this.tight ? 0.3 : 0.75), 92, W - 92), this.under(q), 27, 'gold', 0.9); }      // 一言は、勝った子の側へ寄せる
         l.a.aim = null; l.a.run = 0;
         yield* this.ease(e.out === 'pierce' ? 0.15 : 0.22, u => { w.x = lerp(x0, 1, u * u); l.x = Math.max(0, lerp(y0, 0, u * u)); });
         end(l); this.free(w.fx); w.front = null;
@@ -1572,12 +1774,12 @@ const StStage = (() => {
         if (r) yield* this.blow(S, D, r);
         yield* this.ease(0.2, u => { if (w.a.aim) w.a.run = 1 - out3(u); });
         w.a.aim = null; w.a.run = 0;
-        yield 0.26;
+        yield { faint: 0.16 }[(ev[i + 1] || {}).t] || 0.36;
       }
-      A.top = B.top = false; this.lead = null; this.dimTo = 0; this.home(); this.ahead(A); this.ahead(B);
+      A.top = B.top = false; this.lead = null; this.only(null); this.dimTo = 0; this.home(); this.ahead(A); this.ahead(B);
     }
-    /* ぶつかった所の下。上は力くらべの棒が使う */
-    under(m) { return clamp(m.y + 36, 118, this.tight ? 132 : 146); }
+    /* ぶつかった所のすぐ下。押し合いの間は力くらべの棒、決まったら同じ所に大きな一言（目を動かさんで済む） */
+    under(m) { return clamp(m.y + 34, 112, this.tight ? 128 : 142); }
     /* 衝撃で半歩さがる（当たってはおらん） */
     *shove(a, px) { const f = a.face; yield* this.ease(0.09, u => { a.shift = { x: -f * px * out3(u), y: 0 }; }); yield* this.ease(0.3, u => { a.shift = { x: -f * px * (1 - u) * (1 - u), y: 0 }; }); a.shift = null; }
     /* 止めとった技を放す。ここから先は、いつもの「当たった」の絵に入る */
@@ -1595,17 +1797,19 @@ const StStage = (() => {
     }
     /* 押し合いの間、ぶつかっとる所から火花を出し続ける */
     *grind(at, x, sec, cols) { const t0 = this.now; while (this.now - t0 < sec) { const p = at(x()); this.burst(p.x, p.y, { n: 6, cols: cols.concat('#ffffff'), sp: 230, size: 4.5, d: 0.26 }); this.spike(p.x, p.y, 15 + 6 * Math.sin(this.now * 40), cols[0], { d: 0.09, n: 9 }); if (!this.calm) SCREEN.trigger({ shake: { power: 2.2, dur: 0.08 } }, 'impact'); yield 0.055; } }
-    /* 力くらべの棒。どっちの技がどれだけ強かったかを、ぶつかっとる間だけ出す */
-    gauge(A, B, part, d) {
-      const left = A.L.cx <= B.L.cx, L = left ? A : B, R = left ? B : A, q = left ? part : 1 - part, y = this.tight ? 51 : 62, w = 150, x = W / 2 - w / 2;
+    /* 力くらべの棒。どっちが押しとるかを、ぶつかっとる間だけ出す。強さの数は書かん（相手の力は、数では見えん決まり） */
+    gauge(A, B, part, d, m) {
+      const left = A.L.cx <= B.L.cx, L = left ? A : B, R = left ? B : A, q = clamp(left ? part : 1 - part, 0.12, 0.88), w = 176, h = 12, x = clamp(m.x, w / 2 + 12, W - w / 2 - 12), y = this.under(m), c = SIDE[L.side] || SIDE[0], e = L.side === R.side ? { col: '#c8d0e8', dark: '#5a6484' } : SIDE[R.side] || SIDE[1];
       this.cue(d, (g, u, t) => {
-        const al = Math.min(1, t / 0.08) * (1 - seg(u, 0.85, 1)), k = lerp(0.5, q, out3(t / 0.45)), c = SIDE[L.side] || SIDE[0], e = SIDE[R.side] || SIDE[1];
-        g.globalAlpha = al; panel(g, x - 3, y - 7, w + 6, 14, NAVY, '#ffffff', 1.2); g.fillStyle = c.col; g.fillRect(x, y - 4, w * k, 8); g.fillStyle = e.col; g.fillRect(x + w * k, y - 4, w * (1 - k), 8); g.fillStyle = '#ffffff'; g.fillRect(x + w * k - 1.5, y - 6, 3, 12); g.globalAlpha = 1;
-        this.ink.put(g, String(Math.round(q * 100)), x + 14, y, 11, 'white', { al }); this.ink.put(g, String(100 - Math.round(q * 100)), x + w - 14, y, 11, 'white', { al });
-      }, { lay: 'top', free: true });
+        const al = Math.min(1, t / 0.05) * (1 - seg(t, d - 0.08, d)), wob = this.calm ? 0 : Math.sin(t * 74) * 0.012, k = lerp(0.5, q, in2(seg(t, 0.04, d * 0.8))) + wob, X = -w / 2 + w * k;
+        g.globalAlpha = al; g.translate(x, y + (this.calm ? 0 : Math.sin(t * 90) * 0.8)); g.scale(0.8 + 0.2 * pop(t / 0.12), 0.8 + 0.2 * pop(t / 0.12));
+        panel(g, -w / 2 - 4, -h / 2 - 4, w + 8, h + 8, NAVY, '#ffffff', 1.5);
+        g.fillStyle = c.dark; g.fillRect(-w / 2, -h / 2, w * k, h); g.fillStyle = c.col; g.fillRect(-w / 2, -h / 2, w * k, h * 0.62); g.fillStyle = e.dark; g.fillRect(X, -h / 2, w * (1 - k), h); g.fillStyle = e.col; g.fillRect(X, -h / 2, w * (1 - k), h * 0.62);
+        const z = 11 + 3 * Math.sin(t * 60); poly(g, [[X, -z * 1.3], [X + z * 0.32, -z * 0.32], [X + z, 0], [X + z * 0.32, z * 0.32], [X, z * 1.3], [X - z * 0.32, z * 0.32], [X - z, 0], [X - z * 0.32, -z * 0.32]], '#ffffff'); g.globalAlpha = 1;
+      }, { lay: 'over', free: true, ax: x, ay: y, hw: w / 2 + 6, hh: h / 2 + 6 });
     }
     /* 場の真ん中へ出す大きな一言 */
-    banner(text, x, y, px, st, d) { this.cue(d, (g, u, t) => { this.ink.put(g, text, x, y - out3(u) * 4, px, st, { s: 0.4 + 0.6 * pop(t / 0.18) + 0.5 * (1 - seg(t, 0, 0.1)), al: 1 - seg(u, 0.78, 1), sk: -0.14, r: -0.04 }); }, { lay: 'over', free: true, ax: x, ay: y, hw: this.ink.width(text, px) / 2 + 6, hh: px * 0.6 }); }
+    banner(text, x, y, px, st, d) { this.cue(d, (g, u, t) => { this.ink.put(g, text, x, y - out3(u) * 4, px, st, { s: 0.4 + 0.6 * pop(t / 0.18) + 0.5 * (1 - seg(t, 0, 0.1)), al: 1 - seg(u, 0.78, 1), sk: -0.14, r: -0.04 }); }, { lay: 'over', free: true, say: true, ax: x, ay: y, hw: this.ink.width(text, px) / 2 + 6, hh: px * 0.6 }); }
 
     /* ============================================================
        9. 大きな幕：VS・号令・クォーター・KO・決着
@@ -1659,7 +1863,7 @@ const StStage = (() => {
     /* ---- 対戦カード ---- */
     leads(v, side) {
       const F = this.pack.seats.filter(s => s.side === side), n = this.fmt === 'double' ? 2 : 1, out = [];
-      for (const s of F) for (const m of s.mons.slice(0, F.length > 1 ? 1 : n)) if (this.actors[m]) out.push(this.actors[m]);
+      for (const s of F) for (const m of s.mons.slice(0, F.length > 1 ? 1 : n)) if (this.actors[m] && !this.actors[m].masked) out.push(this.actors[m]);
       return out.slice(0, n);
     }
     /* 対戦カードの中身。用意の間に肖像を焼いとくのにも使う（開幕の1こま目で引っかからんように） */
@@ -1789,9 +1993,9 @@ const StStage = (() => {
       const s = t - 0.13;
       if (s <= 0) return;
       if (!c.popd) { c.popd = true; if (!this.calm) SCREEN.trigger({ shake: { power: n === 1 ? 5 : 3.4, dur: 0.22 } }, 'impact'); }
-      const wob = this.calm ? 0 : Math.max(0, 0.24 - s) * 20 * k, tilt = -0.06 * (n === 1 ? dir : 1), ty = y0 + c.slope(c.tx) + (n === 1 ? 7 : c.big * 0.2);
+      const wob = this.calm ? 0 : Math.max(0, 0.24 - s) * 20 * k, tilt = -0.06 * (n === 1 ? dir : 1), ty = y0 + c.slope(c.tx) + (n === 1 ? 7 : c.big * (n > 2 ? 0.25 : 0.2));
       this.ink.put(g, C.label, c.tx + (hash3(f, 3, 1) - 0.5) * wob, ty + (hash3(f, 3, 2) - 0.5) * wob, c.big, this.roarInk(C, n), { s: 0.5 + 0.5 * pop(s / 0.16) + 1.1 * (1 - seg(s, 0, 0.09)), sk: -0.16, r: tilt, al: 1 - out, max: 226 });
-      if (c.caller) this.ink.put(g, c.caller + 'の号令', c.tx - dir * 6, n === 1 ? y0 - c.big * 0.5 - 11 : ty - c.big * 0.5 - c.sm * 0.62, c.sm, 'white', { r: tilt, al: seg(s, 0.05, 0.16) * (1 - out), max: 170 });
+      if (c.caller) this.ink.put(g, c.caller + 'の号令', c.tx - dir * 6, n === 1 ? y0 - c.big * 0.5 - 11 : ty - c.big * 0.5 - c.sm * (n === 2 ? 0.95 : 0.74), c.sm, 'white', { r: tilt, al: seg(s, 0.05, 0.16) * (1 - out), max: 170 });
     }
 
     /* 頭の横の「!!」「!」「…」。字やのうて形で描く（この書体の「！」は細すぎて、棒が2本浮いとるようにしか見えん） */
@@ -1810,8 +2014,7 @@ const StStage = (() => {
       for (const c of this.cards(this.pack)) { for (const p of c.P) { this.bust(p.a, p.h, p.o); yield; } this.ink.get(c.name, this.pack.sides.length > 2 ? 13 : 20, 'white'); this.ink.get(c.name, 30, 'gold'); }
       this.ink.get(this.pack.sides.length > 2 ? '四つ巴' : 'VS', this.pack.sides.length > 2 ? 36 : 62, 'gold'); yield;
       for (const k in SHOUT) { this.ink.get(SHOUT[k].label, this.bigness(SHOUT[k].label, 60, 208), this.roarInk(SHOUT[k], 1)); yield; }
-      for (const px of [26, 38]) this.ink.get('KO！', px, 'dmgBig'); yield;
-      for (const ch of '0123456789%') { this.ink.get(ch, 17, 'dmg'); this.ink.get(ch, 24, 'dmgBig'); }
+      this.ink.get('KO！', this.tight ? 30 : 36, 'ko'); this.ink.get('KO！', 46, 'ko'); this.ink.get('読み勝ち！', 19, 'gold');
     }
 
     /* ---- クォーターの変わり目 ---- */
@@ -1833,25 +2036,28 @@ const StStage = (() => {
 
     /* ---- 戦闘不能 ---- */
     *on_faint(e, v, ev, i) {
-      const a = this.actors[e.m], next = ev.slice(i + 1).find(x => x.t !== 'own'), last = !!next && next.t === 'out' && next.side === (a && a.side) && next.why !== 'giveup', more = !!next && next.t === 'faint';
+      const a = this.actors[e.m]; let more = false, out = false;
+      /* 1つの技で何体も倒れることがある。劇的に見せるんは、陣営が落ちる時の最後の1体だけ */
+      for (let k = i + 1; k < ev.length && (ev[k].t === 'own' || ev[k].t === 'faint' || ev[k].t === 'out'); k++) { if (ev[k].t === 'faint') more = true; else if (ev[k].t === 'out' && ev[k].why !== 'giveup') out = true; }
+      const last = out && !more, broke = last && ev.slice(i + 1).some(x => x.t === 'out' && x.why === 'cost' && x.side === (a ? a.side : -1));
       this.talk(this.lines(e, v), true);
       if (!a || !a.L || !a.on) { this.tell1(i); this.apply(e, v); yield 0.1; return; }
       const L = a.L, w = a.pose(this.clock) || { x: L.cx, y: L.y }; a.pend.length = 0; a.shift = null; a.charging = false; a.top = true;
-      this.fell = { L, side: a.side };
+      this.fell = { L, side: a.side }; this.only([a]);
       if (last) { this.slow = 0.5; this.dimTo = 0.6; this.look(lerp(W / 2, w.x, 0.62), lerp(H / 2, L.y - L.s * 0.4, 0.62), 1.24, 9); this.duck(1.4, 0.2); this.roar(0.9, { gasp: true }); }
-      a.jolt = 1.2; yield 0.12;
+      a.jolt = 1.3; yield 0.1;
       a.stiff = true;                                   // 地面に落ちた姿勢のまま固まる。起き上がりながら消えたら、倒れたように見えん
-      this.tell1(i); this.sys('faint'); a.cry(0.7);
-      if (!this.calm) SCREEN.trigger({ flash: { color: '#ffffff', strength: last ? 0.6 : 0.26, dur: last ? 0.1 : 0.12 } }, 'impact');
-      yield* this.ease(0.12, u => { a.white = u; });
+      /* 「KO！」は、倒れた体の上にたたきつける。消えてから出すと、空の台に字だけが浮く */
       const o = a.pose(this.clock) || w;
+      this.tell1(i); this.sys('faint'); a.cry(0.7); this.stop = last ? 0.13 : 0.08; this.koMark(o.x, L, last); this.roar(1, { cheer: last ? 1 : 0.85, wave: true, flash: last ? 16 : 8 });
+      if (!this.calm) { SCREEN.trigger({ shake: { power: last ? 7 : 4.5, dur: 0.24 }, flash: { color: '#ffffff', strength: last ? 0.6 : 0.26, dur: last ? 0.1 : 0.12 } }, 'impact'); if (last) this.snap = 0.06; }
+      yield* this.ease(0.12, u => { a.white = u; });
       this.ripple(o.x, L.y - 2, L.s * 0.9, '#ffffff', { d: 0.5 }); this.soul(a, o.x);
-      yield* this.ease(last ? 0.42 : 0.36, u => { a.white = 1; a.sink = u; });
+      yield* this.ease(0.38, u => { a.white = 1; a.sink = u; });
       this.apply(e, v); a.rest();
-      this.koMark(L, last); this.roar(1, { cheer: last ? 1 : 0.85, wave: true, flash: last ? 16 : 8 });
-      this.slow = 1; this.dimTo = 0;
+      this.slow = 1; this.dimTo = 0; this.only(null);
       if (!last) this.home();
-      yield last ? 0.24 : more ? 0.08 : 0.3;
+      yield last ? (broke ? 0.1 : 0.5) : more ? 0.1 : 0.22;             // 空いた台を、ひと呼吸だけ見せる
       if (last) this.home(4);
     }
     /* 抜けていく光 */
@@ -1859,7 +2065,16 @@ const StStage = (() => {
       const b = a.L.s, s = this.seq;
       this.cue(0.8, (g, u, t) => { for (let i = 0; i < 16; i++) { const q = t / 0.8 * (0.7 + 0.5 * hash3(i, s, 1)); if (q >= 1) continue; const x = x0 + (hash3(i, s, 2) - 0.5) * b * 0.8 + Math.sin(t * 7 + i) * 3, y = a.L.y - 6 - out3(q) * b * (0.5 + 0.8 * hash3(i, s, 3)), z = b * 0.05 * (1 - q); g.globalAlpha = 1 - q; g.fillStyle = i & 1 ? '#ffffff' : '#bfe0ff'; g.fillRect(x - z / 2, y - z / 2, z, z); } g.globalAlpha = 1; });
     }
-    koMark(L, last) { this.cue(last ? 0.9 : 0.62, (g, u, t) => this.ink.put(g, 'KO！', L.cx, L.y - L.s * 0.34 - out3(u) * 5, last ? 38 : 26, 'dmgBig', { s: 0.5 + 0.5 * pop(t / 0.16) + 1.2 * (1 - seg(t, 0, 0.09)), al: 1 - seg(u, 0.74, 1), sk: -0.14, r: -0.08 }), { lay: 'over', free: true }); }
+    koMark(x0, L, last) {
+      const px = last ? 46 : this.tight ? 30 : 36, x = clamp(x0, px * 1.5, W - px * 1.5), y = Math.max(L.y - L.s * 0.66, this.tight ? 62 : px * 0.7), s0 = this.seq;
+      this.shoo(x, y, px * 1.5, px * 0.9);
+      this.cue(last ? 1.35 : 1.05, (g, u, t) => {
+        const al = 1 - seg(u, 0.8, 1), s = 0.5 + 0.5 * pop(t / 0.16) + 1.5 * (1 - seg(t, 0, 0.09)), pts = [], q = px * 1.62 * pop(t / 0.2);
+        for (let i = 0; i < 26; i++) { const an = i / 26 * TAU - 0.1, k = i & 1 ? 0.6 : 0.86 + 0.3 * hash3(i, s0, 2); pts.push([x + Math.cos(an) * q * k, y + Math.sin(an) * q * k * 0.56]); }
+        g.globalAlpha = al * 0.82; poly(g, pts, '#2a0512'); g.globalAlpha = 1;
+        this.ink.put(g, 'KO！', x + px * 0.1, y, px, 'ko', { s, al, sk: -0.14, r: -0.08 });
+      }, { lay: 'over', free: true, say: true, ax: x, ay: y, hw: px * 1.4, hh: px * 0.7 });
+    }
 
     /* ---- 陣営が落ちた ---- */
     *on_out(e, v, ev, i) {
@@ -1928,42 +2143,69 @@ const StStage = (() => {
        ============================================================ */
     draw() {
       if (this.dead) return;
-      try { this.paint(this.g, this.k); this.sick = false; } catch (e) { if (!this.sick) this.oops('描く', e); this.sick = true; }   // 毎コマ同じ失敗を書き続けん
+      if (this.sick) { this.sick = false; this.cv.width = W * this.k; }          // 前のこまで転んどったら、積み残した切り抜きごと捨ててから描く
+      try { this.paint(this.g, this.k); } catch (e) { this.ill('全体', e); }
     }
+    /* 描くのに失敗した所。毎こま同じ失敗を書き続けんように、記録は同じ所につき1回だけ */
+    ill(what, e) { this.sick = true; if (!this.illSet.has(what)) { this.illSet.add(what); this.oops('描く ' + what, e); } }
+    /* 1体の絵でつまずいても、ほかの子と枠と会話は出す */
+    part(g, what, fn) { try { fn(); } catch (e) { this.ill(what, e); } g.globalAlpha = 1; }
     /* 場の座標 → 画面の座標 */
     proj(x, y) { const c = this.eye; return { x: (x - c.x) * c.z + W / 2 + c.sx, y: (y - c.y) * c.z + H / 2 + c.sy }; }
     paint(g, k) {
       const flat = () => { g.setTransform(k, 0, 0, k, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.imageSmoothingEnabled = false; };
-      this.back();
+      this.back(); this.said = [];
       const C = this.cam, z = Math.max(1, C.z), hw = W / 2 / z, hh = H / 2 / z, o = this.calm ? { x: 0, y: 0 } : SCREEN.offset();
       const eye = this.eye = { x: clamp(C.x, hw, W - hw), y: clamp(C.y, hh, H - hh), z, sx: clamp(o.x, -PAD, PAD) * z, sy: clamp(o.y, -PAD, PAD) * z };
       const world = () => { flat(); g.setTransform(k * z, 0, 0, k * z, k * (W / 2 - eye.x * z + eye.sx), k * (H / 2 - eye.y * z + eye.sy)); };
 
       world();
       g.drawImage(this.bg, -PAD, -PAD);
+      quiet(() => this.scenery.signs(g)); g.globalAlpha = 1;          // 看板の字だけは、下絵やのうて画面の細かさで
       if (this.dim > 0.01) { g.globalAlpha = Math.min(0.7, this.dim); g.fillStyle = '#04060f'; g.fillRect(-PAD, -PAD, W + PAD * 2, H + PAD * 2); g.globalAlpha = 1; }
+      /* 決めの一瞬（3こま）だけ、まわりを闇に落として体を影絵にする。アニメの「当たった」の1枚 */
+      const snap = this.snap > 0 && !this.calm;
+      if (snap) { g.globalAlpha = 0.94; g.fillStyle = '#0a0d22'; g.fillRect(-PAD, -PAD, W + PAD * 2, H + PAD * 2); g.globalAlpha = 1; }
+      else this.drape(g, flat, world);
       if (this.result) this.works(g);
       this.play1(g, 'floor');
       const row = this.actors.filter(a => a.L && a.im && a.on).sort((a, b) => (a.near - b.near) || (a.top - b.top) || a.L.y - b.L.y);
-      for (const a of row) { if (a.trap > 0) this.whirl(g, a, 0.4, this.clock); if (this.marks.includes(a.id)) this.foot(g, a); }
+      for (const a of row) { if (a.trap > 0) this.whirl(g, a, 0.4, this.clock); if (a.mark) this.locked(g, a); if (this.marks.includes(a.id)) this.foot(g, a); }
       this.play1(g, 'back');
-      for (const a of row) { a.draw(g, this); g.globalAlpha = 1; this.aura(g, a); }
+      /* 奥の子 → 画面いっぱいの技 → 手前の子 → いつもの技 → 避けとる子（技が後ろを通りすぎて見えるように） */
+      const leap = a => a.anim === 'dodge' && a.veil !== '', one = a => this.part(g, a.name, () => { a.draw(g, this, snap); g.globalAlpha = 1; if (!snap) this.aura(g, a); });
+      for (const a of row) if (!a.near && !leap(a)) one(a);
+      this.drawFx(g, true); g.globalAlpha = 1;
+      for (const a of row) if (a.near && !leap(a)) one(a);
+      world();
       quiet(() => this.scenery.front(g)); g.globalAlpha = 1;
-      this.drawFx(g); g.globalAlpha = 1;
+      if (!snap) this.drawFx(g, false); g.globalAlpha = 1;
+      for (const a of row) if (leap(a)) one(a);
       this.play1(g, 'front');
 
-      flat(); SCREEN.drawOver(g, W, H); flat();
+      flat(); if (!snap) this.film(g, false); flat();
       if (this.tags) this.owners(g, row);
-      for (const a of this.actors) if (a.card.u > 0.01 && a.L) this.card(g, a);
-      flat();
+      for (const a of this.actors) if (a.card.u > 0.01 && a.L) { this.part(g, a.name + ' の枠', () => this.card(g, a)); flat(); }
       this.pointers(g, row); flat();
       this.play1(g, 'over', true); flat();
-      if (this.overs.length) { g.setTransform(k, 0, 0, k, k * eye.sx, k * eye.sy); for (const c of this.overs) { g.save(); try { c.draw(g, c.t); } catch (e) { c.t = c.d; this.oops('幕', e); } g.restore(); g.globalAlpha = 1; } flat(); }
-      if (this.result) { this.drawCrown(g); flat(); }
+      if (this.overs.length) { g.setTransform(k, 0, 0, k, k * eye.sx, k * eye.sy); this.ink.log = this.said; for (const c of this.overs) { g.save(); try { c.draw(g, c.t); } catch (e) { c.t = c.d; this.oops('幕', e); } g.restore(); g.globalAlpha = 1; } this.ink.log = null; flat(); }
+      if (this.result) { this.part(g, '決着', () => this.drawCrown(g)); flat(); }
       this.play1(g, 'top'); flat();
-      this.drawBox(g);
+      this.part(g, '会話', () => this.drawBox(g));
     }
+    /* 技が持っとる画面の効果。暗転と流れる線は背景だけにかける。体と技まで暗くしたら、いちばん見せたい物が沈む。
+       光と色づけは、上から全部にかける */
+    film(g, under) { const all = SCREEN.evs, A = all.filter(e => (e.k === 'darken' || e.k === 'lines') === under); if (!A.length) return; SCREEN.evs = A; try { SCREEN.drawOver(g, W, H); } finally { SCREEN.evs = all; } }
+    drape(g, flat, world) { if (SCREEN.evs.length) { flat(); this.film(g, true); world(); } }
+    /* いま場に出とる札の字の四角 [x,y,w,h]（論理座標）。対戦画面はここを弾幕から守る。
+       「読み勝ち！」や技の名前に弾幕がかぶると、いちばん見せたい瞬間だけ読めん */
+    get words() { return this.said || []; }
     play1(g, lay, shift) {
+      const loud = lay === 'front' || lay === 'over' || lay === 'top';
+      this.ink.log = loud ? this.said : null;
+      try { this.cues1(g, lay, shift); } finally { this.ink.log = null; }
+    }
+    cues1(g, lay, shift) {
       for (const c of this.cues) {
         if (c.lay !== lay) continue;
         g.save();
@@ -1980,19 +2222,21 @@ const StStage = (() => {
       this.bgT = 0;
       const b = this.bgc || (this.bgc = this.bg.getContext('2d', { alpha: false }));
       b.setTransform(1, 0, 0, 1, PAD, PAD); b.globalAlpha = 1; b.globalCompositeOperation = 'source-over'; b.imageSmoothingEnabled = false;
+      quiet(() => this.scenery.cover(this.actors.filter(a => a.on && a.body).map(a => a.body)));   // 四皇モンの陰の席には、本物の観客を座らせん
       this.scenery.draw(b);
       if (!this.pack) return;
       const P = PLACE[this.fmt], far = this.pack.sides.map(s => s.id).filter(s => s !== this.pov);
       P.far.forEach((L, i) => this.scenery.platform(b, L.cx, L.y, L.rx, L.ry, far.length > 1 ? far[i] : far[0]));
       P.near.forEach(L => this.scenery.platform(b, L.cx, L.y, L.rx, L.ry, this.pov));
     }
-    drawFx(g) {
-      if (!this.fxs.length || !this.air) return;
-      const c = this.air, q = this.airc || (this.airc = c.getContext('2d')), z = PLACE[this.fmt].fz;
-      if (q.canvas !== c) { this.airc = null; return this.drawFx(g); }
+    /* 技の絵。wide＝画面いっぱいの技だけを、手前の子の後ろへ描く（前に描くと、手前の子がまるごと隠れる） */
+    drawFx(g, wide) {
+      const list = this.fxs.filter(x => (x.deep != null) === !!wide);
+      if (!list.length || !this.air) return;
+      const z = PLACE[this.fmt].fz, c = wide ? this.pit || (this.pit = mkCv(this.air.width, Math.ceil(DEEP / z))) : this.air, q = c.getContext('2d');
       q.setTransform(1, 0, 0, 1, 0, 0); q.globalAlpha = 1; q.globalCompositeOperation = 'source-over'; q.imageSmoothingEnabled = false; q.clearRect(0, 0, c.width, c.height);
-      for (const x of this.fxs) { q.save(); try { x.fx.draw(q); } catch (e) { x.fx.state = 'dead'; this.oops('技を描く', e); } q.restore(); q.globalAlpha = 1; }
-      g.drawImage(c, 0, 0, c.width * z, c.height * z);
+      for (const x of list) { q.save(); try { x.fx.draw(q); } catch (e) { x.fx.state = 'dead'; this.oops('技を描く', e); } q.restore(); q.globalAlpha = 1; }
+      g.drawImage(c, 0, wide ? -list[0].deep : 0, c.width * z, c.height * z);
     }
 
     /* 続いとる間ずっと出とる印。能力変化と状態異常。枠の札を読まんでも、体を見れば分かるように */
@@ -2026,6 +2270,13 @@ const StStage = (() => {
       const L = a.L, t = this.clock, r = L.rx * 0.74;
       g.save(); g.translate(L.cx, L.y - 1); g.scale(1, L.ry / L.rx * 1.15); g.lineWidth = 3.4; g.globalAlpha = 0.85 + 0.15 * Math.sin(t * 6);
       for (const [c, w] of [[NAVY, 6], [GOLD, 3]]) { g.strokeStyle = c; g.lineWidth = w; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(0, 0, r, t * 0.9 + i * TAU / 4, t * 0.9 + i * TAU / 4 + 1.0); g.stroke(); } }
+      g.restore();
+    }
+    /* 今の技に狙われとる子の足もと。輪がぎゅっと閉じて、当たるまで光っとる。色は撃つ側の陣営の色 */
+    locked(g, a) {
+      const L = a.L, m = a.mark, q = 1 + 1.1 * (1 - out3(m.t / 0.18)), r = L.rx * 0.92 * q;
+      g.save(); g.translate(L.cx, L.y - 1); g.scale(1, L.ry / L.rx * 1.1); g.globalAlpha = Math.min(1, m.t / 0.08);
+      for (const [c, w] of [[NAVY, 7.5], ['#ffffff', 4.6], [m.col, 3]]) { g.strokeStyle = c; g.lineWidth = w; for (let i = 0; i < 4; i++) { const an = i * TAU / 4 + 0.42 - m.t * 1.1; g.beginPath(); g.arc(0, 0, r, an, an + 0.74); g.stroke(); } }
       g.restore();
     }
     /* 命令中の矢印と、狙いの照準。情報の枠より上に描く（枠にかくれたら印の意味がない） */
@@ -2063,19 +2314,25 @@ const StStage = (() => {
     card(g, a) {
       const c = a.card, [x, y, w, h] = a.L.box, u = out3(c.u), lit = this.lead === a, marked = this.marks.includes(a.id), aim = this.cand ? (this.cand.set.has(a.id) ? 2 : 1) : 0;
       const cats = this.cats(a), om = this.omens.filter(o => o.side === a.side && o.slot === a.slot).reduce((m, o) => Math.min(m, Math.max(1, o.at - (this.turnNo || 0) + 1)), 99);
-      const key = [a.name, a.side, a.near, w, h, this.k, this.ink.ver, a.st ? a.st.k : '', a.trap > 0, om, cats.join(''), Object.keys(a.buffs).map(k => k + (a.buffs[k].d > 0 ? '+' : '-')).join(), lit || marked || aim === 2].join('|');
-      if (c.key !== key) { c.key = key; this.cardArt(a, c, w, h, cats, om, lit || marked || aim === 2); }
-      const ox = (1 - u) * (a.near ? 40 : 0), oy = (1 - u) * (a.near ? 0 : -30), X = x + ox, Y = y + oy;
+      const key = [a.name, a.side, a.near, a.hid, w, h, this.k, this.ink.ver, a.st ? a.st.k : '', a.trap > 0, om, cats.join(''), Object.keys(a.buffs).map(k => k + (a.buffs[k].d > 0 ? '+' : '-')).join(), lit || marked || aim === 2].join('|');
+      if (c.key !== key) { this.cardArt(a, c, w, h, cats, om, lit || marked || aim === 2); c.key = key; }      // 印は焼けてから。先に付けると、1回しくじった枠が二度と出てこん
+      /* やられた枠は、いっしょに揺れて赤く光る。2体並んだ時に、どっちが受けたかを枠の側でも分からせる */
+      const pang = a.pang, jig = pang > 0.4 && !this.calm ? Math.sin(this.clock * 85) * 2.6 * pang : 0;
+      const ox = (1 - u) * (a.near ? 40 : 0) + jig, oy = (1 - u) * (a.near ? 0 : -30), X = x + ox, Y = y + oy;
       g.globalAlpha = u;
       g.drawImage(c.cv, X, Y, w, h);
-      if (aim === 2) { g.globalAlpha = u * (0.5 + 0.5 * Math.sin(this.clock * 6)); g.strokeStyle = '#ffffff'; g.lineWidth = 1.4; g.strokeRect(X + 0.7, Y + 0.7, w - 2.9, h - 2.9); g.globalAlpha = u; }
-      /* 体力の棒 */
-      const B = c.bar, bw = B.w, r = clamp(a.bar / Math.max(1, a.max), 0, 1), q = clamp(a.tail / Math.max(1, a.max), 0, 1), C = hpCols(r), bx = X + B.x, by = Y + B.y, px = v => (v > 0 ? Math.max(1.2, bw * v) : 0);
+      const rim = (col, al, lw) => { g.globalAlpha = u * al; g.strokeStyle = col; g.lineWidth = lw; g.strokeRect(X + lw / 2, Y + lw / 2, w - 1.6 - lw, h - 1.6 - lw); g.globalAlpha = u; };
+      if (aim === 2) rim('#ffffff', 0.5 + 0.5 * Math.sin(this.clock * 6), 1.4);
+      if (a.mark) rim(a.mark.col, 0.55 + 0.45 * Math.sin(a.mark.t * 22), 2.6);
+      /* 体力の棒。白＝今の一撃で減った分 */
+      const B = c.bar, bw = B.w, m = Math.max(1, a.max), r = clamp(a.bar / m, 0, 1), q = clamp(a.tail / m, 0, 1), z = clamp(a.hp / m, 0, 1), C = hpCols(r), bx = X + B.x, by = Y + B.y, px = v => (v > 0 ? Math.max(1.2, bw * v) : 0);
       if (q > r) { g.fillStyle = '#ffffff'; g.fillRect(bx, by, px(q), B.h); }
+      if (z > r) { g.fillStyle = '#d4ffe0'; g.fillRect(bx, by, px(z), B.h); }
       g.fillStyle = C[0]; g.fillRect(bx, by, px(r), B.h); g.fillStyle = C[1]; g.fillRect(bx, by, px(r), B.h * 0.42);
       if (r > 0 && r <= 0.2 && Math.sin(this.clock * 9) > 0.2) { g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(bx, by, px(r), B.h); }
-      if (a.near) this.digits(g, a.hid ? Math.ceil(r * 100) + '%' : Math.round(a.bar) + '/' + a.max, X + w - 7, Y + B.ny, B.np, r <= 0.2 ? '#c42a20' : '#20242e');
-      if (aim === 1) { g.globalAlpha = u * 0.55; g.fillStyle = '#060a1c'; g.fillRect(X, Y, w - 1.6, h - 1.6); }      // 狙えん子の枠は沈める。透かすと後ろの観客と混ざって汚い
+      if (a.near && !a.hid) this.digits(g, Math.round(a.bar) + '/' + a.max, X + w - 7, Y + B.ny, B.np, r <= 0.2 ? '#c42a20' : '#20242e');      // 実数は自分の子だけ。相手の子は棒しか見えん決まり
+      if (pang > 0.02) rim('#ff2f22', Math.min(1, pang * 1.5), 2.6);
+      const dusk = aim === 1 ? 0.55 : a.shy * 0.38; if (dusk > 0.01) { g.globalAlpha = u * dusk; g.fillStyle = '#060a1c'; g.fillRect(X, Y, w - 1.6, h - 1.6); }      // 関係ない子の枠は沈める。透かすと後ろの観客と混ざって汚い
       g.globalAlpha = 1;
     }
     /* 右づめの数字。字は1つずつ使い回す（体力が動く間、毎こま新しい字を焼かんで済む） */
@@ -2088,28 +2345,28 @@ const StStage = (() => {
       g.fillStyle = 'rgba(8,12,28,.5)'; g.fillRect(2.4, 2.4, w - 2.4, h - 2.4);
       panel(g, 0, 0, e, f, '#f4f2e4', lit ? '#e8940a' : '#2f3648', lit ? 2 : 1.6);
       const L = lit ? 2 : 1.6; g.fillStyle = S.col; g.fillRect(L, L + 1.4, 5, f - L * 2 - 2.8); g.fillStyle = S.dark; g.fillRect(L + 5, L, 1, f - L * 2);
-      const ny = big ? 11.4 : 9.6, np = big ? 13 : slim ? 10.5 : 11.5, bp = big ? 11.5 : 10, x0 = 11, room = w - x0 - 7 - (a.near ? this.ink.width('888/888', bp) + 5 : 0);
+      const ny = big ? 11.2 : 9.3, np = big ? 13 : slim ? 10.5 : 11.5, bp = big ? 11.5 : 10, x0 = 11, room = w - x0 - 7 - (a.near && !a.hid ? this.ink.width('888/888', bp) + 5 : 0);
       I.put(g, a.name, x0 - 1, ny, np, 'ink', { a: 0, max: room });
-      const by = big ? 20.4 : 17.4, bh = big ? 6.2 : 5; g.fillStyle = '#4a5162'; g.fillRect(x0 - 1.4, by - 1.4, w - x0 - 5.8, bh + 2.8); g.fillStyle = '#7d8496'; g.fillRect(x0, by, w - x0 - 8.6, bh);
+      const by = big ? 20.2 : 16.6, bh = big ? 6.8 : 5.6; g.fillStyle = '#4a5162'; g.fillRect(x0 - 1.4, by - 1.4, w - x0 - 5.8, bh + 2.8); g.fillStyle = '#7d8496'; g.fillRect(x0, by, w - x0 - 8.6, bh);
       c.bar = { x: x0, y: by, w: w - x0 - 8.6, h: bh, ny: ny + 0.4, np: bp };
 
       /* 分類の札：明るい＝いま撃てる／暗い＋斜線＝間があく／「？」＝まだ見とらん技がある／点＝持っとらん */
-      const s = big ? 12.6 : slim ? 10.6 : 11.4, cy = big ? 36 : 29.6; let x = x0 + s / 2 - 1.2;
+      const s = big ? 16 : slim ? 12.4 : 13.2, cy = big ? 37.8 : 30.5; let x = x0 + s / 2 - 1.2;
       CATS.forEach((n, i) => {
         const m = cats[i], col = RANGE_COL[n], l = x - s / 2, t = cy - s / 2;
         if (m === 2) { g.fillStyle = mix(col, '#000000', 0.5); g.fillRect(l, t, s, s); g.fillStyle = mix(col, '#000000', 0.12); g.fillRect(l + 1, t + 1, s - 2, s - 2); I.put(g, RANGE_ICON[n], x, cy + 0.2, s - 2.2, { fill: '#ffffff', edge: mix(col, '#000000', 0.6), w: 0.9 }); }
         else if (m === 1) { g.fillStyle = '#3a4052'; g.fillRect(l, t, s, s); g.fillStyle = '#6a7186'; g.fillRect(l + 1, t + 1, s - 2, s - 2); I.put(g, RANGE_ICON[n], x, cy + 0.2, s - 2.2, { fill: '#c4cadb', edge: '#3a4052', w: 0.8 }); g.strokeStyle = '#1c2130'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(l + 1, t + s - 1); g.lineTo(l + s - 1, t + 1); g.stroke(); }
         else if (m === 3) { g.fillStyle = mix(col, '#8a90a0', 0.45); g.fillRect(l, t, s, s); g.fillStyle = '#f4f2e4'; g.fillRect(l + 1.2, t + 1.2, s - 2.4, s - 2.4); I.put(g, '？', x, cy + 0.2, s - 2.6, { fill: mix(col, '#20242e', 0.55), edge: null, w: 0 }); }
         else { g.fillStyle = '#c9c7ba'; g.fillRect(x - 1.2, cy - 1.2, 2.4, 2.4); }
-        x += s + 1.4;
+        x += s + (slim ? 0.9 : 1.4);
       });
-      x += 1.6;
+      x += slim ? 0.8 : 1.6;
       const seal = (ch, col, more) => { const wd = s + (more ? 6 : 0); if (x - s / 2 + wd > w - 5) return; g.fillStyle = mix(col, '#000000', 0.55); g.fillRect(x - s / 2, cy - s / 2, wd, s); g.fillStyle = col; g.fillRect(x - s / 2 + 1, cy - s / 2 + 1, wd - 2, s - 2); I.put(g, ch, x, cy + 0.2, s - 2, { fill: '#ffffff', edge: mix(col, '#000000', 0.6), w: 1 }); if (more) I.put(g, more, x + s / 2 + 1.4, cy + 0.2, s - 3, { fill: '#ffffff', edge: mix(col, '#000000', 0.6), w: 1 }); x += wd + 1.6; };
       if (a.st) seal(STATUS[a.st.k].icon, STATUS[a.st.k].col);
       if (om < 99) seal('予', '#8a4ad8', slim ? '' : String(om));
       if (a.trap > 0) seal('渦', '#2a8ac8');
       const list = Object.keys(a.buffs).filter(n => BUFF[n]), tri = (tx, up, col, z) => poly(g, up ? [[tx - z, cy + z * 0.8], [tx + z, cy + z * 0.8], [tx, cy - z]] : [[tx - z, cy - z * 0.8], [tx + z, cy - z * 0.8], [tx, cy + z]], col);
-      if (slim) { const up = list.some(n => a.buffs[n].d > 0), dn = list.some(n => a.buffs[n].d < 0); if (up && x + 3 < w - 4) { tri(x - 2, true, '#e0402a', 3.6); x += 9; } if (dn && x + 3 < w - 4) tri(x - 2, false, '#3070d8', 3.6); return; }
+      if (slim) { const up = list.some(n => a.buffs[n].d > 0), dn = list.some(n => a.buffs[n].d < 0), tx = w - 7.6; if (up) poly(g, [[tx - 3.4, cy - 1], [tx + 3.4, cy - 1], [tx, cy - 6.4]], '#e0402a'); if (dn) poly(g, [[tx - 3.4, cy + 1], [tx + 3.4, cy + 1], [tx, cy + 6.4]], '#3070d8'); return; }      // 幅が無い枠では、上がった・下がったの印を縦に積む
       x -= s / 2;
       for (const n of list) { const B = BUFF[n], up = a.buffs[n].d > 0, wd = s + 5; if (x + wd > w - 4) { I.put(g, '…', x + 3, cy, 9, 'ink'); break; } I.put(g, B.ch, x + s / 2 - 1, cy + 0.2, s - 2, { fill: B.col, edge: null, w: 0 }); tri(x + s + 1, up, B.col, 3); x += wd; }
     }
@@ -2133,7 +2390,7 @@ const StStage = (() => {
 
     /* いま見えとる姿を数字で返す（検査用。view と突き合わせる） */
     snapshot() {
-      return this.actors.map(a => ({ m: a.id, slot: a.slot, dead: a.dead, hp: a.hp, bar: a.bar, tail: a.tail, max: a.max, st: a.st ? a.st.k : null, stT: a.st ? a.st.t : 0, buffs: JSON.parse(JSON.stringify(a.buffs)), trap: a.trap, cd: a.cd.slice(), cats: this.cats(a), hid: !!a.hid, anim: a.anim, seen: a.on && !!a.L,
+      return this.actors.map(a => ({ m: a.id, slot: a.slot, dead: a.dead, hp: a.hp, bar: a.bar, tail: a.tail, max: a.max, st: a.st ? a.st.k : null, stT: a.st ? a.st.t : 0, buffs: JSON.parse(JSON.stringify(a.buffs)), trap: a.trap, cd: a.cd.slice(), cats: this.cats(a), hid: !!a.hid, name: a.name, masked: a.masked, anim: a.anim, seen: a.on && !!a.L,
         still: a.run === 0 && a.hop === 0 && a.sink === 0 && a.small === 0 && a.white === 0 && !a.aim && !a.shift && !a.flip && a.beam === 0 }));
     }
   }
